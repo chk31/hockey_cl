@@ -18,7 +18,7 @@ const RG={
   /* 戦力ポイント：試合ごとの予算 B を「基礎の動き d・強化パーク・技・技の強化」に割り振って敵を組み立てる（docs/ROGUE.md）。
      d は CPU の動きの強さ（0＝よわい、1＝ふつう、2＝つよい の数値を混ぜる）。強さの表示＝pow.base×pow.r^P（P＝使った戦力ポイント、上限 bud.max で 10000） */
   cost:{hp:2,d:10,hard:3,big:3,wide:4,life:1,jumper:3,blocker:4,charger:5,up:1}, // d は 1.0 あたり
-  cap:{hard:4,big:3,wide:3,life:3,up:3,hpUp:5},                                     // 敵のパークの Lv・技の強化の上限
+  cap:{hard:4,big:3,wide:3,life:3,up:3,hpUp:3},                                     // 敵のパークの Lv・技の強化の上限
   bud:{z:4,e0:6,e:5,max:60},          // 予算：ザコ＝z×周回、強敵＝e0＋e×周回、上限 max
   pow:{base:50,r:1.0923},             // 強さの表示（P=0 で 50、P=60 で 10000）
   nullP:25,                           // ボス NULL の戦力（固定）
@@ -26,7 +26,8 @@ const RG={
   malletK:.9,                         // 敵味方どちらもマレットの最高速の倍率（v1.69〜）
   dFull:13,dSpan:26,                  // CPU の動きの強さ d の曲線：d＝試合の番号÷dFull（最初のザコ=0、6周目の強敵=13 で「ふつう」）、そのあとは dSpan 試合で「つよい」まで
   dura:{base:300,exp:.6,stun:4},      // 敵のマレットの耐久力＝base×(戦力ポイントの強さ÷50)^exp。受けた C の合計が超えると stun 秒スタンして 0 に戻る
-  rareP:.1,                           // ふつうの報酬の1枚がレアパークになる確率
+  curve:.6,                           // カーブ球：Lv1 の曲がる強さ（rad/秒）
+  rareP:.08,                          // ふつうの報酬の1枚が（同じ系統の）レアパークになる確率
   jumpW:[0,5,8,11,14],                // ジャンプ台の出やすさ（ほかのアイテムは5）：パークの Lv ごと。Lv0＝出ない
   homing:2.4,                         // パリィホーミング：1秒に曲がる角度（ラジアン）×Lv
   homeT:3,                            // パリィホーミング Lv2 以上：敵やアイテムで跳ね返ったあとも続く時間（秒、自分が触るか点が入ると終わる）
@@ -81,11 +82,50 @@ const PASS={
   shinshoku:{n:'侵食',d:['ブレイクしない代わりに','当てるたび微ダメージ'],ic:'W',c:'#8aff5a',st:1,rare:1,k:'mult',ap:()=>{}},
   juugeki:{n:'重撃',d:['敵の耐久を','早く削る'],ic:'G',c:'#6a8dff',st:1,k:'act',ap:()=>{}},
   hahen:{n:'破片',d:['ブレイクの瞬間','追加ダメージ'],ic:'H',c:'#f368e0',st:1,k:'act',ap:()=>{}},
+  // ---- 崩し（v1.81〜）：強い CPU から点を取るための、敵の動きを鈍らせる・球を読みにくくするパーク ----
+  iatsu:{n:'威圧',d:['敵のマレットが','8% 遅くなる'],ic:'威',c:'#9a7dff',st:1,k:'brk',ap:()=>{}},
+  mekura:{n:'目くらまし',d:['敵の反応が','10% 遅れる'],ic:'目',c:'#7fd3ff',st:1,k:'brk',ap:()=>{}},
+  yugami:{n:'ゆがみ',d:['敵の狙いが','15% ずれる'],ic:'歪',c:'#c08aff',st:1,k:'brk',ap:()=>{}},
+  jitan:{n:'時短爆発',d:['敵の陣地で持てる','時間が 0.5秒 短い'],ic:'爆',c:'#ff6a3a',st:1,k:'brk',ap:()=>{}},
+  curve:{n:'カーブ球',d:['自分が打った球が','相手のゴールへ曲がる'],ic:'曲',c:'#5affd0',st:1,k:'brk',ap:()=>{}},
+  kankyu:{n:'緩急',d:['自分の球が真ん中を','越えると 12% 加速'],ic:'緩',c:'#ffd35a',st:1,k:'brk',ap:()=>{}},
+  brkext:{n:'ブレイク延長',d:['GUARD BREAK の','スタンが 1秒 長い'],ic:'延',c:'#66ccff',st:1,k:'brk',ap:()=>{}},
 };
 const PKEYS=Object.keys(PASS),MAXP=99; // パークの数の制限はなし（v1.65〜）
+/* ---- 報酬の系統（v1.81〜）：決め球＝決まったときのダメージを伸ばす／崩し＝強い CPU から点を取る・動きを止める／支え＝ライフ・アイテム・守り ---- */
+const LANES={fin:{n:'決め球',c:'#ff4466'},brk:{n:'崩し',c:'#3aa0ff'},sup:{n:'支え',c:'#44dd77'}},LORDER=['fin','brk','sup'];
+const LANE_OF={};
+for(const k of ['smashp','sokoage','jumpm','gyaku','chiku','counter','shiden','bankm','postm','sokko','nagaki','namak','kasane','renge','giri','amp','kaihou','yoin'])LANE_OF[k]='fin';
+for(const k of ['hard','wide','zan','tsuki','juugeki','hahen','togi','homing','shinshoku','iatsu','mekura','yugami','jitan','curve','kankyu','brkext'])LANE_OF[k]='brk';
+for(const k of ['big','box','life','fav','gosen','kyuki','jump','slot'])LANE_OF[k]='sup';
+const laneOf=k=>LANE_OF[k]||'sup';
+/* 相性：持っているパークと組み合わせが決まる物は出やすさ ×2・カードに★（片方向に書けば両方向） */
+const SYN={};
+[['smashp','shiden'],['smashp','sokoage'],['smashp','togi'],['smashp','renge'],['smashp','amp'],
+ ['counter','shiden'],['counter','kasane'],['counter','zan'],['counter','tsuki'],['counter','homing'],['counter','giri'],['counter','sokoage'],
+ ['jumpm','jump'],['jumpm','box'],['jumpm','life'],['jumpm','fav'],['jumpm','slot'],['jumpm','shiden'],
+ ['shiden','sokoage'],['shiden','kaihou'],['kasane','shiden'],['bankm','postm'],['bankm','curve'],['postm','wide'],['sokko','hard'],['nagaki','zan'],
+ ['zan','tsuki'],['zan','brkext'],['juugeki','hahen'],['juugeki','brkext'],['hahen','brkext'],
+ ['iatsu','mekura'],['iatsu','yugami'],['mekura','yugami'],['jitan','iatsu'],['jitan','chiku'],
+ ['curve','hard'],['kankyu','hard'],['kankyu','curve'],['hard','wide'],['box','fav'],['box','slot'],['box','gosen'],['gosen','zan'],['kyuki','gyaku'],['big','gyaku']
+].forEach(([a,b])=>{(SYN[a]=SYN[a]||[]).push(b);(SYN[b]=SYN[b]||[]).push(a)});
+const synWith=k=>(SYN[k]||[]).find(q=>RUN.pass.includes(q));
+const EASY_BRK=['wide','hard','iatsu','mekura','yugami','jitan','brkext']; // 最初の報酬2回は、崩しの枠に分かりやすい物を出しやすく
+/* カードに出す「取ると何が変わるか」の数字（Lv ごと） */
+const NUMS={smashp:['スマッシュの C',n=>Math.round(60*mAt(n))],counter:['パリィの C',n=>Math.round(80*mAt(n))],jumpm:['加速床の C',n=>Math.round(40*mAt(n))],
+  shiden:['紫のときの倍率',n=>'×'+mAt(n)],amp:['全ダメージ',n=>'×'+mAt(n)],sokoage:['当たりの C',n=>'+'+6*n],gyaku:['ライフ3以下の C',n=>'+'+10*n],chiku:['1秒ごとの C',n=>'+'+8*n],
+  namak:['次の打撃の C',n=>'+'+30*n],renge:['触るたびの C',n=>'+'+4*n],kasane:['パリィの加算',n=>'×'+Math.pow(1.2,n-1).toFixed(2)],
+  bankm:['バンクのトリック',n=>'+'+(SC.tr.bank+.2*n).toFixed(1)],postm:['ポストのトリック',n=>'+'+(SC.tr.post+.3*n).toFixed(1)],sokko:['速攻のトリック',n=>'+'+(.5*n).toFixed(1)],nagaki:['ラリー倍率の上限',n=>'×'+(SC.ral.max+.5*n).toFixed(1)],
+  hard:['打つ速さ',n=>'+'+12*n+'%'],big:['マレット',n=>'+'+25*n+'%'],wide:['相手のゴール',n=>'+'+2*Math.min(20*n,WSEG-RC)],box:['箱の間隔',n=>'×'+Math.pow(.65,n).toFixed(2)],life:['置いた物',n=>'×'+(1+.6*n).toFixed(1)],
+  zan:['パリィ後の敵スタン',n=>(RG.parStun+.2*n).toFixed(1)+'秒'],tsuki:['当てたときのスタン',n=>(.3*n).toFixed(1)+'秒'],juugeki:['耐久への蓄積',n=>'+'+50*n+'%'],hahen:['ブレイク時',n=>'耐久の'+10*n+'%'],
+  togi:['白以上の球の速さ',n=>'+'+(15+10*(n-1))+'%'],homing:['曲がる強さ',n=>'×'+n],yoin:['持ち越す C',n=>Math.round(Math.min(.75,.3+.15*(n-1))*100)+'%'],
+  shinshoku:['当てたときのダメージ',n=>'C×'+Math.round(shinRate(n)*100)+'%'],jump:['ジャンプ台の出やすさ',n=>String(RG.jumpW[Math.min(n,RG.jumpW.length-1)])],
+  iatsu:['敵マレットの速さ',n=>'−'+Math.round((1-iatsuK(n))*100)+'%'],mekura:['敵の反応',n=>(cpuAt(curD()).re*(1+.1*n)).toFixed(2)+'秒'],yugami:['敵の狙いのずれ',n=>'×'+(1+.15*n).toFixed(2)],
+  jitan:['敵の陣地で持てる時間',n=>jitanS(n)+'秒'],curve:['曲がる強さ',n=>(RG.curve*n).toFixed(1)+'/秒'],kankyu:['真ん中を越えると',n=>'+'+12*n+'%'],brkext:['BREAK のスタン',n=>(RG.dura.stun+n)+'秒']};
 const NKEYS=PKEYS.filter(k=>!PASS[k].rare),RKEYS=PKEYS.filter(k=>PASS[k].rare);
 const favItems=()=>KEYS.filter(q=>q!=='super'&&(q!=='jump'||RUN.pass.includes('jump'))); // ひいきで選べるアイテム（ジャンプ台は解禁後）
 /* 一覧用：Lv を含めた今の効き */
+const iatsuK=n=>Math.max(.6,1-.08*n),jitanS=n=>Math.max(2,HOLD-.5*n); // 威圧：敵マレット最高速の倍率（最大 −40%）／時短爆発：敵の陣地の持てる秒（最短2秒）
 const FXT_P={hard:n=>'打つ速さ +'+12*n+'%',big:n=>'マレット +'+25*n+'%',wide:n=>'相手のゴール 左右に +'+Math.min(20*n,WSEG-RC),box:n=>'箱の間隔 ×'+Math.pow(.65,n).toFixed(2),
   life:n=>'置いた物 ×'+(1+.6*n).toFixed(1),fav:()=>IT[RUN.fav].n+' が3倍出やすい',gosen:()=>'パリィ成功で箱がすぐ出る',giri:()=>'受付半分・成功で次のダメージ ×2',
   zan:n=>'パリィ後の敵スタン +'+(.2*n).toFixed(1)+'秒',tsuki:n=>'パリィ球に当たった敵 '+(.3*n).toFixed(1)+'秒スタン',
@@ -95,6 +135,8 @@ const FXT_P={hard:n=>'打つ速さ +'+12*n+'%',big:n=>'マレット +'+25*n+'%',
   renge:n=>'触るたび C +'+4*n+' ずつ重なる',kyuki:()=>'敵HP半分以上を1本で→ライフ+1',yoin:n=>'C の '+Math.round(Math.min(.75,.3+.15*(n-1))*100)+'% を次のパックへ',kaihou:()=>'そのラリー中 C が下がらない・虹で×1.3',amp:n=>'全ダメージ ×'+mAt(n),
   shinshoku:n=>'ブレイクなし・敵マレットへの打撃で C×'+Math.round(shinRate(n)*100)+'% のダメージ',
   juugeki:n=>'耐久への蓄積 +'+(50*n)+'%',hahen:n=>'ブレイク時 耐久上限の '+(10*n)+'% ダメージ',
+  iatsu:n=>'敵マレットの速さ −'+Math.round((1-iatsuK(n))*100)+'%',mekura:n=>'敵の反応 ×'+(1+.1*n).toFixed(1),yugami:n=>'敵の狙いのずれ ×'+(1+.15*n).toFixed(2),
+  jitan:n=>'敵の陣地で持てる時間 '+jitanS(n)+'秒（ふつうは'+HOLD+'秒）',curve:n=>'自分が打った球が曲がる '+(RG.curve*n).toFixed(1)+'/秒',kankyu:n=>'真ん中を越えると +'+12*n+'%（1打に1回）',brkext:n=>'GUARD BREAK のスタン '+(RG.dura.stun+n)+'秒',
   jump:n=>'出やすさ '+RG.jumpW[Math.min(n,RG.jumpW.length-1)]+'（ほかは5）・敵の方へ飛ぶ',homing:n=>'曲がる強さ ×'+n+(n>=2?'・跳ね返っても'+RG.homeT+'秒':''),slot:()=>'アイテム欄 3つ'};
 const FXT_E={hard:n=>'打つ速さ +'+12*n+'%',big:n=>'マレット +'+25*n+'%',wide:n=>'自分のゴール 左右に +'+Math.min(20*n,WSEG-RC),life:n=>'ジャンプ台 ×'+(1+.6*n).toFixed(1)};
 const RUN={shots:[],breakT:0,dur:0,durMax:300,durFlash:0,life:7,hp:100,hpMax:100,hpShow:100,hpFlash:0,sc:null,scT:0,pops:[],carry:0,nextC:0,maxDmg:0,expl:false,home:0,listMode:'run',listPg:0,sbBack:null,dOv:null,pOv:null,E:null,items:[],listBack:null,on:false,stage:0,loop:0,wins:0,pass:[],epass:[],lv:{},elv:{},fav:'jump',skills:[],ov:{},cpuOv:{},double:false,res:null,t:0,cards:[],enemy:null,
@@ -104,10 +146,12 @@ let SB_FREEZE=false,SB_SLOW=false;
 /* ---- 本体の値の準備 ---- */
 Object.assign(BOSSC,{hp:RG.boss.hp,lives:RG.boss.lives,ph2:RG.boss.ph2,ph3:RG.boss.ph3,par2:1,parDelay:0}); // パリィ球のゴールも1点、パリィ後の止め方は下の parStun（全部の敵で同じ）
 RULE.win=RG.hp;
+RULE.hold=(side,h)=>RUN.on&&side===1&&pl('jitan')?Math.min(h,jitanS(pl('jitan'))):h;
 const best=()=>{try{return JSON.parse(localStorage.getItem('ah_rogue')||'{}')}catch(e){return {}}};
 const saveBest=o=>{try{localStorage.setItem('ah_rogue',JSON.stringify(o))}catch(e){}};
 
 function applyMods(){const p=P[0];
+  if(RUN.on&&mode==='cpu'){if(BOSS.on)Object.assign(LV[3],bossLv());else if(lvl===4)LV[4]=stageLv()} // 目くらまし・ゆがみを今の CPU にも反映
   for(const q of P){delete q.hm;delete q.mr;delete q.boxK;delete q.lifeK;delete q.parK;delete q.iw}WB.t=0;if(!BOSS.on)WB.bl=WB.br=0;
   for(const k of RUN.pass)PASS[k].ap(p,RUN.lv[k]||1);
   {const w=Object.assign({},IW),jl=RUN.pass.includes('jump')?(RUN.lv.jump||1):0;w.jump=IW.jump>0?RG.jumpW[Math.min(jl,RG.jumpW.length-1)]:0; // ジャンプ台はパークを取るまで出ない
@@ -115,11 +159,15 @@ function applyMods(){const p=P[0];
   SLOTS=RUN.pass.includes('slot')?3:2;if(p.items.length>SLOTS)p.items.length=SLOTS;
   if(!BOSS.on)for(const k of RUN.epass)PASS[k].ap(P[1],RUN.elv[k]||1);
   P[1].parFrz=true; // パリィの時間停止中は CPU も完全に止まる
-  P[0].maxV=3400*RG.malletK;P[1].maxV=(LV[lvl]?LV[lvl].sp:1100)*RG.malletK; // マレットの最高速（本体の初期値 3400／CPU は強さの値）を ×0.9
+  P[0].maxV=3400*RG.malletK;P[1].maxV=(LV[lvl]?LV[lvl].sp:1100)*RG.malletK*(pl('iatsu')?iatsuK(pl('iatsu')):1); // マレットの最高速（本体の初期値 3400／CPU は強さの値）を ×0.9
   for(const k in RUN.ov){if(k==='wt')WB.t=RUN.ov[k];else p[k]=RUN.ov[k]}
   bossField()}
 const curD=()=>RUN.dOv!=null?RUN.dOv:RUN.E?RUN.E.d:0;
-function stageLv(){const L=cpuAt(curD());if(RUN.E&&RUN.E.quirk)QUIRK[RUN.E.quirk].f(L);return Object.assign(L,RUN.cpuOv)}
+function brkLv(L){const m=pl('mekura'),y=pl('yugami');if(m)L.re*=1+.1*m;if(y)L.err*=1+.15*y;return L} // 目くらまし・ゆがみ
+function stageLv(){const L=cpuAt(curD());if(RUN.E&&RUN.E.quirk)QUIRK[RUN.E.quirk].f(L);return brkLv(Object.assign(L,RUN.cpuOv))}
+const LV3=Object.assign({},LV[3]); // NULL の元の動き
+function bossLv(){const L=Object.assign({},LV3);if(RUN.loop===0){const a=cpuAt(SC.nullD);for(const k of ['sp','re','err','pw','tr'])L[k]=a[k]} // 最初の NULL は d=0.5 の動き（技はそのまま）
+  return brkLv(Object.assign(L,RUN.cpuOv))}
 /* ---- 戦力ポイントで敵を組み立てる ---- */
 function budget(){const k=STAGES[RUN.stage].k,B=RUN.pOv!=null?RUN.pOv:k==='zako'?RG.bud.z*RUN.loop:RG.bud.e0+RG.bud.e*RUN.loop;return Math.max(0,Math.min(RG.bud.max,B))}
 const pick=a=>a[Math.floor(Math.random()*a.length)];
@@ -163,11 +211,12 @@ const SC={
   c:{w:10,m:20,s:30,f:40,smash:60,parry:80,sup:100,boost:40,jump:35,bump:25}, // C の基本値：打撃 弱/中/強/速・スマッシュ・パリィ・スーパー・加速床・ジャンプ台・バンパー
   rainbow:160,tier:[0,15,25,40,60,80,100], // 虹の境目／段階（赤 橙 黄 緑 青 白 紫）の境目（C に上限はない）
   tr:{bank:.2,bank2:.4,post:.5,air:.3,long:.2,    // トリック値の加算：バンク（2回以上）・ポスト・空中・ロング
-    stun:.1,wall:.01,item:.05,parry:.05,smash:.05, // 1ラウンド（サーブからゴールまで）の回数×：敵がスタンした・壁に当たった・アイテムを使った・パリィした・スマッシュした
+    stun:.3,wall:.03,item:.15,parry:.15,smash:.15, // 1ラウンド（サーブからゴールまで）の回数×：敵がスタンした・壁に当たった・アイテムを使った・パリィした・スマッシュした
     expl:.3,stunNow:.3,brk:.4},                    // 4秒ルールの爆発／敵がスタン中のゴール／敵が GUARD BREAK 中のゴール（ブレイク中はスタン中と重ならない）
   ral:{step:.1,max:3},minPct:.08,explodeMin:20,    // ラリー倍率の伸び・上限／最低ダメージ（敵の最大 HP の割合）／4秒ルール爆発の最低 C
   ccd:{wall:.3,smash:.3},                          // 回数カウントのクールタイム（秒）：壁・スマッシュは接触イベントが連射されるため、数える間隔をあける
-  hp:{zako:100,elite:1.8,nullHp:600,g1:1.35,g2:2.2,gN:5}, // 敵の HP：ザコ・強敵の倍率・NULL／周回ごとの伸び（5周目まで g1、そのあと g2）
+  nullD:.5,                                        // 最初の NULL の動きの強さ d（技はそのまま）
+  hp:{zako:100,elite:1.8,nullHp:600,g1:1.5,g2:1.5,gN:5}, // 敵の HP：ザコ・強敵の倍率・NULL／周回ごとの伸び（v1.81〜 ずっと ×1.5。gN 周目までが g1、そのあと g2）
   life:{max:7,heal:2},hpStep:.2,                   // 自分のライフの上限・報酬の回復／HP を買うと 1 段ごとに +20%
 };
 const TCOL=['#ff3344','#ff9a1a','#ffe014','#44e060','#3a9bff','#ffffff','#c050ff'],TNAME=['赤','橙','黄','緑','青','白','紫','虹'];
@@ -235,7 +284,7 @@ function calcDamage(expl){const T0=SC.tr;let c=CS.c>0?CS.c:SC.c.w;if(expl)c=Math
   d.mm=mm;d.cEff=c*mm;d.total=d.cEff*d.T;
   const mn=RUN.hpMax*SC.minPct;if(d.total<mn){d.total=mn;d.min=true}
   d.total=Math.round(d.total);return d}
-function guardBreak(){RUN.dur=0;RUN.durFlash=1.2;RUN.breakT=RG.dura.stun;stunE(RG.dura.stun);sfx('stun',P[1].x);juice(16,.08,.9,.5,'#66ccff');
+function guardBreak(){RUN.dur=0;RUN.durFlash=1.2;const bt=RG.dura.stun+pl('brkext');RUN.breakT=bt;stunE(bt,pl('brkext')?'brkext':null);sfx('stun',P[1].x);juice(16,.08,.9,.5,'#66ccff');
   pop('GUARD BREAK',P[1].x,P[1].y+64,'#66ccff',20,1.6,-20);
   if(pl('hahen')&&!RG.infEnemy){const dmg=Math.floor(RUN.durMax*.1*pl('hahen'));RUN.hp=Math.max(0,RUN.hp-dmg);RUN.hpFlash=1;RUN.hahen=(RUN.hahen||0)+dmg; // 破片：ブレイクの瞬間、耐久上限の 10%/Lv をダメージ
     pop(fmtN(dmg),P[1].x,P[1].y-40,'#f368e0',18,1,-30);
@@ -266,37 +315,50 @@ function hpMaxFor(){const k=STAGES[RUN.stage].k;if(k==='boss')return SC.hp.nullH
 /* ---- 試合を始める ---- */
 function startMatch(){RUN.double=false;RUN.tele=[];RUN.sc=null;RUN.shots=[];RUN.breakT=0;RUN.pops=[];RUN.expl=false;RUN.chip=0;RUN.hahen=0;if(!(RUN.life>0))RUN.life=SC.life.max;RUN.sk={jump:RG.jumpT*.6,charge:RG.chargeT*.6,block:1.5};
   const st=STAGES[RUN.stage];
-  if(st.k==='boss'){BOSS.on=false;bossStart();Object.assign(LV[3],RUN.cpuOv)}
+  if(st.k==='boss'){BOSS.on=false;Object.assign(LV[3],bossLv());bossStart()}
   else{bossOff();LV[4]=stageLv();start('cpu',4)}
   RULE.win=RG.hp;RUN.hpMax=hpMaxFor();RUN.hp=RUN.hpMax;RUN.hpShow=RUN.hpMax;RUN.durMax=duraFor();RUN.dur=0;RUN.durFlash=0;applyMods();resetCS();P[0].box.cd=4*(P[0].boxK||1);P[0].items=(RUN.items||[]).slice(0,SLOTS); // アイテム欄は前の試合から持ち越し
   if(st.k!=='boss'&&RG.noItems){const b=P[1].box;b.on=false;b.cd=99;P[1].items=[]} // ザコ・強敵は箱を出さない（毎フレーム 99 に戻す）
   RUN.reached=Math.max(RUN.reached,RUN.stage+1)}
-function newRun(){Object.assign(RUN,{on:true,stage:0,loop:0,wins:0,life:SC.life.max,carry:0,nextC:0,maxDmg:0,items:[],pass:[],lv:{},skills:[],double:false,reached:0});
-  {const k=pick(NKEYS);RUN.pass=[k];RUN.lv={[k]:1};if(k==='fav')RUN.fav=pick(favItems());RUN.startPerk=k} // 最初からランダムに1つ
-  pickEnemy();toIntro()}
+function newRun(){Object.assign(RUN,{on:true,stage:0,loop:0,wins:0,rwN:0,life:SC.life.max,carry:0,nextC:0,maxDmg:0,items:[],pass:[],lv:{},skills:[],double:false,reached:0,startPerk:null});
+  openPick('start')} // 最初のパークは3系統から1つ選ぶ（v1.81〜）
 /* 次の相手を組み立てる（ボスは固定） */
 function pickEnemy(){const k=STAGES[RUN.stage].k;if(k==='boss'){RUN.E=null;RUN.skills=[];RUN.enemy=null;RUN.epass=[];RUN.elv={};return}
   const E=buildEnemy();RUN.E=E;RUN.skills=E.skill?[E.skill]:[];RUN.enemy=E.skill?SKILLS[E.skill]:null;RUN.epass=E.pass.slice();RUN.elv=Object.assign({},E.lv)}
 function toIntro(){state='rg_intro';RUN.t=0;beep(660,.05);beep(990,.06,'square',.06,.07)}
 function toTitle(){RUN.on=false;SLOTS=2;bossOff();clearMatch();placed.forEach(drop);placed=[];P=[mk(0),mk(1)];WB.t=0;bossField();state='rg_title';RUN.t=0}
 
-/* ---- 報酬：3枚から1枚 ---- */
-/* 報酬のカード。ふつう：3枚（1枚ごとに rareP でレア）。ボスのあと：レア1つ か ランダム2つ（どちらか） */
+/* ---- 報酬（v1.81〜）：決め球・崩し・支えの3系統から1枚ずつ ----
+   mode：normal＝ふつうの報酬（引き直し＝ライフ −1、スキップ＝ライフ +3、取るとライフ +2）／start＝ランの最初（レアなし）／
+         boss＝NULL のあと（レア3枚から1つ・ライフ全回復）／mini＝エンドレスのザコのあと（持っているパークの Lv UP 2枚から1つ）。
+   出やすさ：相性 ×2、持っている物の Lv UP ×1.5、最初の報酬2回は崩しの分かりやすい物 ×2。各枚 rareP で同じ系統のレアに置きかわる */
 const canTake=k=>!RUN.pass.includes(k)||PASS[k].st;
 function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
-function makeCards(boss){RUN.favPick=pick(favItems());const np=shuffle(NKEYS.filter(canTake)),rp=shuffle(RKEYS.filter(canTake));
-  if(boss&&rp.length&&np.length>=2){RUN.cards=[{k:rp[0],rare:1},{pair:[np[0],np[1]]}];RUN.bossPick=true;return}
-  RUN.bossPick=false;RUN.cards=[];for(let j=0;j<3;j++){if(rp.length&&Math.random()<RG.rareP)RUN.cards.push({k:rp.shift(),rare:1});else if(np.length)RUN.cards.push({k:np.shift()})}
-  // 報酬の1枚は必ず「＋C」か「×倍率」のパークから出す（インフレについていくため）
-  const sc=k=>PASS[k].k==='plus'||PASS[k].k==='mult';
-  if(!RUN.cards.some(c=>sc(c.k))){const pool=shuffle(NKEYS.filter(k=>canTake(k)&&sc(k)&&!RUN.cards.some(c=>c.k===k)));if(pool.length){const at=RUN.cards.map(c=>c.rare?0:1).lastIndexOf(1);RUN.cards[at<0?RUN.cards.length-1:at]={k:pool[0]}}}}
+function wpick(keys,wf){let tot=0;const ws=keys.map(k=>{const w=wf(k);tot+=w;return w});if(!keys.length||tot<=0)return null;let r=Math.random()*tot;for(let i=0;i<keys.length;i++){r-=ws[i];if(r<0)return keys[i]}return keys[keys.length-1]}
+function cardW(k){let w=1;if(synWith(k))w*=2;if(RUN.pass.includes(k))w*=1.5;if((RUN.rwN||0)<2&&EASY_BRK.includes(k))w*=2;return w}
+const lanePool=(ln,rare,ex=[])=>PKEYS.filter(k=>laneOf(k)===ln&&!!PASS[k].rare===!!rare&&canTake(k)&&!ex.includes(k));
+function makeCards(mode='normal'){RUN.favPick=pick(favItems());RUN.pickMode=mode;RUN.cards=[];const used=()=>RUN.cards.map(c=>c.k);
+  if(mode==='boss'){for(const ln of LORDER){const k=wpick(lanePool(ln,true,used()),cardW);if(k)RUN.cards.push({k,ln,rare:1})}
+    for(const ln of LORDER){if(RUN.cards.length>=3)break;if(RUN.cards.some(c=>c.ln===ln))continue;const k=wpick(lanePool(ln,false,used()),cardW);if(k)RUN.cards.push({k,ln})} // レアが足りない系統はふつうのパークで
+    RUN.cards.sort((a,b)=>LORDER.indexOf(a.ln)-LORDER.indexOf(b.ln));return}
+  if(mode==='mini'){for(const k of shuffle(RUN.pass.filter(k=>PASS[k].st))){if(RUN.cards.length>=2)break;RUN.cards.push({k,ln:laneOf(k)})}
+    while(RUN.cards.length<2){const k=wpick(PKEYS.filter(q=>!PASS[q].rare&&canTake(q)&&!used().includes(q)),cardW);if(!k)break;RUN.cards.push({k,ln:laneOf(k)})}return}
+  for(const ln of LORDER){let k=null,rare=0;
+    if(mode!=='start'&&Math.random()<RG.rareP){k=wpick(lanePool(ln,true,used()),cardW);if(k)rare=1}
+    if(!k)k=wpick(lanePool(ln,false,used()),cardW);
+    if(k)RUN.cards.push({k,ln,rare})}}
+function openPick(mode){RUN.rerolled=false;makeCards(mode);state='rg_pick';RUN.t=0}
 function givePerk(key){if(RUN.pass.includes(key))RUN.lv[key]=(RUN.lv[key]||1)+1;else{RUN.pass.push(key);RUN.lv[key]=1}if(key==='fav')RUN.fav=RUN.favPick;if(key==='shinshoku')RUN.dur=0}
-const CARD=k=>RUN.bossPick?{x:60+k*250,y:MID-190,w:230,h:330}:{x:24+k*192,y:MID-190,w:168,h:330};
-function takeCard(k){const c=RUN.cards[k];if(!c)return;
-  if(c.pair)c.pair.forEach(givePerk);else givePerk(c.k);
-  sfx('pwr');
-  if(!RUN.sbBack)RUN.life=RUN.bossPick?SC.life.max:Math.min(SC.life.max,RUN.life+SC.life.heal); // 報酬でライフ +2（NULL のあとは全回復）
+const CARD=k=>RUN.cards.length===2?{x:70+k*250,y:MID-190,w:210,h:330}:{x:24+k*192,y:MID-190,w:168,h:330};
+const PK_BTN={x:30,y:MID+166,w:160,h:60},RR_BTN={x:214,y:MID+166,w:172,h:60},SK_BTN={x:410,y:MID+166,w:160,h:60};
+const canReroll=()=>(RUN.pickMode==='normal'||RUN.pickMode==='start')&&!RUN.rerolled&&RUN.life>1;
+const canSkip=()=>RUN.pickMode==='normal'&&!RUN.sbBack;
+function reroll(){if(!canReroll())return;RUN.life--;RUN.rerolled=true;makeCards(RUN.pickMode);RUN.t=.3;sfx('get')}
+function skipReward(){if(!canSkip())return;RUN.life=Math.min(SC.life.max,RUN.life+3);RUN.rwN=(RUN.rwN||0)+1;beep(660,.05);nextStage()}
+function takeCard(k){const c=RUN.cards[k];if(!c)return;const mode=RUN.pickMode;givePerk(c.k);sfx('pwr');
   if(RUN.sbBack){state=RUN.sbBack;RUN.sbBack=null;if(state==='play'||state==='goal'||state==='pause')applyMods();return} // 開発者メニューから引いた報酬：今の試合に戻る（勝ちにはしない）
+  if(mode==='boss')RUN.life=SC.life.max;else if(mode==='normal'){RUN.life=Math.min(SC.life.max,RUN.life+SC.life.heal);RUN.rwN=(RUN.rwN||0)+1}
+  if(mode==='start'){RUN.startPerk=c.k;pickEnemy();toIntro();return}
   nextStage()}
 /* 次の戦へ：最初の1周はザコ→強敵→NULL、NULL を倒したらエンドレス（ザコ→強敵→報酬 の繰り返し） */
 function nextStage(){if(RUN.loop===0&&RUN.stage<2)RUN.stage++;else if(RUN.loop>0&&RUN.stage===0)RUN.stage=1;else{RUN.loop++;RUN.stage=0}pickEnemy();toIntro()}
@@ -377,12 +439,17 @@ update=function(dt){
   if(state.startsWith('rg_')){clock+=dt;flash=Math.max(0,flash-dt*4);for(const f of fx)f.t+=dt;for(let k=fx.length-1;k>=0;k--)if(fx[k].t>fx[k].life)fx.splice(k,1);
     RUN.t+=dt;if(state==='rg_intro'&&RUN.t>2.2)startMatch();return}
   if(SB_FREEZE&&(state==='play'||state==='goal')){clock+=dt;return}
-  const par0=puck.par,lt0=puck.lastTouch;
+  const par0=puck.par,lt0=puck.lastTouch,py0=puck.y;
   _update(SB_SLOW?dt*.25:dt);
   if(RUN.home>0){RUN.home-=dt;if(state!=='play'||(lt0!==0&&puck.lastTouch===0&&puck.par!==0))RUN.home=0} // （パリィの発射でも lastTouch は 0 になるので、par が付いていない＝マレットで触った時だけ） // Lv2〜：自分が触る・点が入るまで（homeT 秒まで）続く
   if(RUN.on&&state==='play'&&(puck.par===0||(RUN.home>0&&(RUN.lv.homing||1)>=2))&&puck.air===0&&PAR.who<0&&SUP.aim<0&&RUN.pass.includes('homing')){ // パリィホーミング：相手のゴールへ少しずつ向きを変える（速さはそのまま）
     const sp=Math.hypot(puck.vx,puck.vy),a=Math.atan2(puck.vy,puck.vx),b=Math.atan2(FY0-30-puck.y,FW/2-puck.x);let df=b-a;while(df>Math.PI)df-=2*Math.PI;while(df<-Math.PI)df+=2*Math.PI;
     const mx=RG.homing*(RUN.lv.homing||1)*dt*ts*SPD,t=a+clamp(df,-mx,mx);if(sp>1&&puck.y>FY0+40){puck.vx=Math.cos(t)*sp;puck.vy=Math.sin(t)*sp}}
+  if(RUN.on&&state==='play'&&puck.lastTouch===0&&puck.par!==0&&puck.air===0&&PAR.who<0&&SUP.aim<0&&pl('curve')&&puck.vy<0&&puck.y>FY0+40){ // カーブ球：自分が打った球（パリィ球以外）が相手のゴールへ少し曲がる
+    const sp=Math.hypot(puck.vx,puck.vy),a=Math.atan2(puck.vy,puck.vx),b=Math.atan2(FY0-30-puck.y,FW/2-puck.x);let df=b-a;while(df>Math.PI)df-=2*Math.PI;while(df<-Math.PI)df+=2*Math.PI;
+    const mx=RG.curve*pl('curve')*dt*ts*SPD,t=a+clamp(df,-mx,mx);if(sp>1){puck.vx=Math.cos(t)*sp;puck.vy=Math.sin(t)*sp;RUN.pfl.curve=Math.max(RUN.pfl.curve||0,.15)}}
+  if(lt0!==0&&puck.lastTouch===0)RUN.kk=false; // 緩急：自分が打つたびに1回ぶん
+  if(RUN.on&&state==='play'&&pl('kankyu')&&!RUN.kk&&puck.lastTouch===0&&py0>MID&&puck.y<=MID&&puck.vy<0&&puck.air===0){RUN.kk=true;const k=1+.12*pl('kankyu');puck.vx*=k;puck.vy*=k;RUN.pfl.kankyu=.6;addFx('wave',puck.x,puck.y,40,'','#ffd35a')}
   if(RUN.on&&state==='play'&&live&&PAR.who<0&&SUP.aim<0&&pl('chiku')&&CS.c>0&&puck.y>MID&&!puck.boom){ // 蓄気：自陣で持つ間、1秒ごとに C がたまる
     CS.hold+=dt;if(CS.hold>=1){CS.hold-=1;const old=CS.tier;CS.c=CS.c+8*pl('chiku');CS.tier=tierOf(CS.c);CS.pk.add('chiku');if(CS.tier>old)pop('C '+fmtN(CS.c),puck.x,puck.y-52,tierHex(CS.tier),22,1)}}
   else if(puck.y<=MID)CS.hold=0;
@@ -425,10 +492,10 @@ pdown=function(id,x,y){
   if(state==='rg_res'){if(RUN.t<resWait())return;
     if(RUN.res==='lose'){state='rg_end';RUN.t=0;return}
     if(STAGES[RUN.stage].k==='boss'){bossOff();placed.forEach(drop);placed=[];const b=best();saveBest(Object.assign(b,{clears:(b.clears||0)+1}));_seq([523,659,784,1047,0,1047,1319,1568,2093],.1,'square',.07)}
-    if(RUN.loop>0&&STAGES[RUN.stage].k==='zako'){nextStage();return} // エンドレスはザコのあとは報酬なし
-    makeCards(STAGES[RUN.stage].k==='boss');state='rg_pick';RUN.t=0;return}
+    if(RUN.loop>0&&STAGES[RUN.stage].k==='zako'){openPick('mini');return} // エンドレスのザコのあとは小報酬（Lv UP 2枚から1つ）
+    openPick(STAGES[RUN.stage].k==='boss'?'boss':'normal');return}
   if(state==='rg_list'){if(RUN.t<.2)return;listTap(l);return}
-  if(state==='rg_pick'){if(RUN.t<.5)return;if(inR(l,PL_BTN)){openList();return}for(let k=0;k<3;k++)if(inR(l,CARD(k))){takeCard(k);return}return}
+  if(state==='rg_pick'){if(RUN.t<.5)return;if(inR(l,PK_BTN)){openList();return}if(inR(l,RR_BTN)){reroll();return}if(inR(l,SK_BTN)){skipReward();return}for(let k=0;k<RUN.cards.length;k++)if(inR(l,CARD(k))){takeCard(k);return}return}
   if(state==='rg_end'){if(RUN.t<1)return;const b=best();if(RUN.res==='lose')saveBest(Object.assign(b,{best:Math.max(b.best||0,RUN.reached),wins:Math.max(b.wins||0,RUN.wins),loop:Math.max(b.loop||0,RUN.loop)}));toTitle();beep(660,.06);return}
 };
 const resWait=()=>BOSS.on&&RUN.res==='win'?2.6:1.2;
@@ -437,6 +504,18 @@ const resWait=()=>BOSS.on&&RUN.res==='win'?2.6:1.2;
 const T_START={x:150,y:MID-36,w:300,h:88},T_PERK={x:150,y:MID+66,w:300,h:64},T_BACK={x:150,y:MID+146,w:300,h:58};
 const _drawAll=drawAll;
 drawAll=function(){_drawAll();g.save();try{overlay()}finally{g.restore()}};
+function drawCard(c,r){const k=c.k,P0=PASS[k],L=LANES[c.ln||laneOf(k)],cx=r.x+r.w/2,own=RUN.pass.includes(k),n0=own?(RUN.lv[k]||1):0,n1=n0+1,up=own&&P0.st;
+  pbox(r.x,r.y,r.w,r.h,c.rare?(blink(3)?YEL:'#ff66ff'):L.c,c.rare?'#1a0c1a':'#0c0c14');
+  g.fillStyle=L.c;g.fillRect(r.x+4,r.y+4,r.w-8,34);ptext(L.n,cx,r.y+22,19,'#fff',DOT); // 系統の色帯
+  if(c.rare)ptext('RARE',cx,r.y+50,13,blink(3)?YEL:'#ff66ff');
+  passIcon(k,cx,r.y+(c.rare?88:80),54,false,P0.st?n1:1,RUN.favPick);
+  if(up)ptext('Lv'+n0+' → '+n1,cx,r.y+124,13,YEL);
+  ptext(P0.n,cx,r.y+150,P0.n.length>7?15:18,'#fff',DOT);
+  const nv=NUMS[k];let y=r.y+182;
+  if(nv){const v0=nv[1](n0);ptext(nv[0],cx,y,12,'#aaa',DOT);ptext((up||k==='mekura'||k==='jitan'?v0+' → ':'')+nv[1](n1),cx,y+22,up?13:16,'#ffe27a',PIX);y+=52} // 取ると何が変わるか
+  const d=k==='fav'?[IT[RUN.favPick].n,P0.d[1]]:P0.d;d.forEach((t,m)=>ptext(t,cx,y+m*22,12,'#ddd',DOT));
+  if(k==='fav')spr(RUN.favPick,cx,r.y+r.h-58,36,-1);
+  const sy=synWith(k);if(sy)ptext('★ '+PASS[sy].n,cx,r.y+r.h-20,14,'#ffd36a',DOT)} // 持っているパークと相性
 function heart(x,y,on,c){sq(x,y,22,'#000');sq(x,y,16,on?c:'#333');if(on)sq(x-4,y-4,6,'#fff')}
 const pcol=(k,fav)=>k==='fav'?IT[fav||RUN.fav].c:PASS[k].c; // ひいきはアイテムの色
 function passIcon(k,x,y,s,lit,n=1,fav){const P0=PASS[k],c=pcol(k,fav);pbox(x-s/2,y-s/2,s,s,lit?(blink(10)?'#fff':YEL):c,'#111');ptext(P0.ic,x,y+2,s*.45,lit?'#fff':c);
@@ -447,7 +526,7 @@ function listEntries(){const E=[];
   if(RUN.listMode==='all'){ // 図鑑：実装済みのパークをすべて
     const row=k=>{const P0=PASS[k],own=RUN.on&&RUN.pass.includes(k);E.push({t:'perk',k,n:1,name:P0.n+(P0.st?'（重ねがけ）':''),c:P0.c,
       txt:k==='fav'?'アイテム1種がよく出る（3倍）':P0.d.join(''),txt2:P0.st&&FXT_P[k]?(t=>t.length>24?'Lv1：'+FXT_P[k](1):t)('Lv1：'+FXT_P[k](1)+'　Lv2：'+FXT_P[k](2)):'',own})};
-    E.push({t:'head',s:'NORMAL '+NKEYS.length,c:'#fff'});NKEYS.forEach(row);E.push({t:'head',s:'RARE '+RKEYS.length,c:'#ff66ff'});RKEYS.forEach(row);return E}
+    for(const ln of LORDER){const ks=PKEYS.filter(k=>laneOf(k)===ln).sort((a,b)=>(PASS[a].rare?1:0)-(PASS[b].rare?1:0));E.push({t:'head',s:LANES[ln].n+'　'+ks.length,c:LANES[ln].c});ks.forEach(row)}return E}
   E.push({t:'head',s:'YOU  '+RUN.pass.length,c:COL[0]});if(!RUN.pass.length)E.push({t:'none'});
   RUN.pass.forEach(k=>{const n=RUN.lv[k]||1,P0=PASS[k];E.push({t:'perk',k,n,name:P0.n+(P0.st?'  Lv'+n:'')+(P0.rare?'  RARE':''),c:pcol(k),txt:FXT_P[k]?FXT_P[k](n):''})});
   if(RUN.on&&STAGES[RUN.stage].k!=='boss'){const C=RG.cost,v=powOf(curP());E.push({t:'head',s:'ENEMY  POWER '+fmtN(v)+'  HP '+fmtN(hpMaxFor()),c:powCol(v)});E.push({t:'text',s:'GUARD '+fmtN(duraFor())+'（受けた C の合計がこれを超えると '+RG.dura.stun+'秒スタン）'});
@@ -460,7 +539,7 @@ function listPages(){const pages=[[]];let h=0;for(const e of listEntries()){cons
 function drawList(){dim(.9);const pages=listPages(),pg=clamp(RUN.listPg|0,0,pages.length-1);RUN.listPg=pg;
   frame(0,()=>{ptext(RUN.listMode==='all'?'パーク図鑑':'PERKS',FW/2,FY0+66,RUN.listMode==='all'?28:28,YEL,RUN.listMode==='all'?DOT:PIX);let y=LB_TOP;
     for(const e of pages[pg]){
-      if(e.t==='head'){ptext(e.s,36,y+22,15,e.c,PIX,'left');g.fillStyle='#333';g.fillRect(36,y+40,FW-72,3)}
+      if(e.t==='head'){ptext(e.s,36,y+22,15,e.c,/[^\x00-\x7f]/.test(e.s)?DOT:PIX,'left');g.fillStyle='#333';g.fillRect(36,y+40,FW-72,3)}
       else if(e.t==='text'){ptext(e.s,40,y+16,16,'#ccc',DOT,'left')}
       else if(e.t==='none'){ptext('なし',60,y+16,17,'#666',DOT,'left')}
       else{passIcon(e.k,64,y+30,48,false,e.n);ptext(e.name,102,y+16,20,e.c,DOT,'left');ptext(e.txt,102,y+46,16,'#ddd',DOT,'left');if(e.txt2)ptext(e.txt2,102,y+72,14,'#999',DOT,'left');if(e.own)ptext('所持',FW-40,y+16,14,YEL,DOT,'right')}
@@ -581,19 +660,13 @@ function overlay(){
       if(blink(2))ptext('▶',FW/2,MID+244,24,'#fff',DOT)})}
   else if(state==='rg_res'){const w=RUN.res==='win';if(RUN.t<resWait()-.6&&w&&BOSS.on)return;dim(.86*Math.min(1,RUN.t*3));
     frame(0,()=>{drawResult(w);if(RUN.t>resWait()&&blink(2))ptext('▶',FW/2,FY1-50,28,'#fff',DOT)})}
-  else if(state==='rg_pick'){dim(.78);frame(0,()=>{ptext(RUN.bossPick?'BONUS':'PASSIVE',FW/2,MID-240,26,YEL);ptext(RUN.bossPick?'レア1つ か ランダム2つ':'ひとつ選ぶ',FW/2,MID-208,17,'#bbb',DOT);
-      RUN.cards.forEach((c,j)=>{const r=CARD(j),a=Math.min(1,Math.max(0,RUN.t*4-j*.4));if(a<=0)return;g.globalAlpha=a;const cx=r.x+r.w/2;
-        if(c.pair){pbox(r.x,r.y,r.w,r.h,'#aaa','#0c0c14');ptext('RANDOM ×2',cx,r.y+30,14,'#fff');
-          c.pair.forEach((k,m)=>{const y=r.y+86+m*126,up=RUN.pass.includes(k);passIcon(k,cx,y,50,false,up?(RUN.lv[k]||1)+1:1,RUN.favPick);ptext(PASS[k].n+(up?' Lv'+((RUN.lv[k]||1)+1):''),cx,y+44,17,'#fff',DOT);
-            (k==='fav'?[IT[RUN.favPick].n+'が','よく出る（3倍）']:PASS[k].d).forEach((t,q)=>ptext(t,cx,y+66+q*18,13,'#ccc',DOT))})}
-        else{const k=c.k,P0=PASS[k],up=RUN.pass.includes(k);pbox(r.x,r.y,r.w,r.h,c.rare?(blink(3)?YEL:'#ff66ff'):pcol(k,RUN.favPick),c.rare?'#1a0c1a':'#0c0c14');
-          if(c.rare)ptext('RARE',cx,r.y+24,14,blink(3)?YEL:'#ff66ff');
-          passIcon(k,cx,r.y+76,64,false,up?(RUN.lv[k]||1)+1:1,RUN.favPick);if(up)ptext('Lv'+((RUN.lv[k]||1)+1)+' UP',cx,r.y+126,13,YEL);
-          ptext(P0.n,cx,r.y+156,18,'#fff',DOT);
-          const d=k==='fav'?[IT[RUN.favPick].n,P0.d[1]]:P0.d;d.forEach((t,m)=>ptext(t,cx,r.y+204+m*30,13,'#ddd',DOT));
-          if(k==='fav')spr(RUN.favPick,cx,r.y+286,44,-1)}
-        g.globalAlpha=1});
-      if(RUN.pass.length){pbox(PL_BTN.x,PL_BTN.y,PL_BTN.w,PL_BTN.h,'#888');RUN.pass.slice(0,3).forEach((k,j)=>passIcon(k,PL_BTN.x+26+j*34,PL_BTN.y+26,26,false,RUN.lv[k]||1));ptext('PERKS',PL_BTN.x+PL_BTN.w-40,PL_BTN.y+28,12,'#fff')}})}
+  else if(state==='rg_pick'){dim(.82);frame(0,()=>{const M=RUN.pickMode,TT={normal:['PASSIVE','ひとつ選ぶ（取るとライフ +2）'],start:['START','最初のパークを選ぶ'],boss:['BONUS','レアからひとつ（ライフ全回復）'],mini:['LEVEL UP','Lv UP をひとつ']}[M]||['PASSIVE',''];
+      ptext(TT[0],FW/2,MID-246,26,YEL);ptext(TT[1],FW/2,MID-214,16,'#bbb',DOT);
+      RUN.cards.forEach((c,j)=>{const a=Math.min(1,Math.max(0,RUN.t*4-j*.4));if(a<=0)return;g.globalAlpha=a;drawCard(c,CARD(j));g.globalAlpha=1});
+      {const b=PK_BTN;pbox(b.x,b.y,b.w,b.h,'#888');ptext('PERKS '+RUN.pass.length,b.x+b.w/2,b.y+b.h/2+2,13,'#fff')}
+      if(M==='normal'||M==='start'){const b=RR_BTN,ok=canReroll();pbox(b.x,b.y,b.w,b.h,ok?'#3aa0ff':'#444');ptext(RUN.rerolled?'引き直し済み':'引き直し',b.x+b.w/2,b.y+22,16,ok?'#fff':'#666',DOT);ptext('ライフ −1',b.x+b.w/2,b.y+44,12,ok?'#ff7799':'#555',DOT)}
+      if(canSkip()){const b=SK_BTN;pbox(b.x,b.y,b.w,b.h,'#44dd77');ptext('スキップ',b.x+b.w/2,b.y+22,16,'#fff',DOT);ptext('ライフ +3',b.x+b.w/2,b.y+44,12,'#9fffbf',DOT)}
+      for(let k=0;k<SC.life.max;k++)heart(FW/2-(SC.life.max-1)*13+k*26,MID+262,k<RUN.life,COL[0])})}
   else if(state==='rg_list')drawList();
   else if(state==='rg_end'){dim(.82);const w=RUN.res==='win';frame(0,()=>{ptext(w?'ALL CLEAR!':'GAME OVER',FW/2,MID-200,36,w?YEL:'#ff0055');
       ptext(RUN.loop?'LOOP '+RUN.loop+'   WIN '+RUN.wins:'STAGE '+RUN.reached+'/3',FW/2,MID-130,20,'#fff');
@@ -634,7 +707,7 @@ function build(){PN.innerHTML='';REF=[];CUR=PN;
   {const w=wrap();btn(w,'すべて開く',()=>{for(const d of PN.querySelectorAll('details'))d.open=true});btn(w,'すべて閉じる',()=>{for(const d of PN.querySelectorAll('details'))d.open=false})}
   h('進行',1);{const w=wrap();btn(w,'ザコ戦',()=>goStage(0));btn(w,'強敵戦',()=>goStage(1));btn(w,'ボス戦',()=>goStage(2));btn(w,'新しいラン',()=>newRun());btn(w,'タイトル',()=>toTitle())}
   {const w=wrap();btn(w,'いま勝ち',()=>{if(state!=='play')return;RUN.hp=1;if(!(CS.c>0))applyC(SC.c.m,'m');goal(0)});btn(w,'いま負け',()=>{if(state!=='play')return;RUN.life=1;goal(1)})}
-  {const w=wrap();btn(w,'報酬を引く',()=>{ensureRun();if(state==='rg_pick')return;RUN.sbBack=state;makeCards();state='rg_pick';RUN.t=1});btn(w,'ボス後の報酬を引く',()=>{ensureRun();if(state==='rg_pick')return;RUN.sbBack=state;makeCards(true);state='rg_pick';RUN.t=1})}
+  {const w=wrap();const sbPick=m=>{ensureRun();if(state==='rg_pick')return;RUN.sbBack=state;RUN.rerolled=false;makeCards(m);state='rg_pick';RUN.t=1};btn(w,'報酬を引く',()=>sbPick('normal'));btn(w,'ボス後の報酬を引く',()=>sbPick('boss'));btn(w,'Lv UP 報酬を引く',()=>sbPick('mini'));btn(w,'スタートの選択',()=>sbPick('start'))}
   {const w=wrap();btn(w,'エンドレスへ',()=>{ensureRun();RUN.loop=Math.max(1,RUN.loop);RUN.stage=0;pickEnemy();toIntro()});btn(w,'パーク一覧',()=>openList('run'));btn(w,'パーク図鑑',()=>openList('all'))}
   row('周回 LOOP（0＝最初の1周）',()=>RUN.loop,1,v=>{RUN.loop=clamp(v,0,50);if(RUN.loop>0&&RUN.stage>1)RUN.stage=0});
   h('HP');{const w=wrap();btn(w,'自分の HP 無限',()=>{RG.infMe=!RG.infMe},()=>RG.infMe);btn(w,'相手の HP 無限',()=>{RG.infEnemy=!RG.infEnemy},()=>RG.infEnemy)}
