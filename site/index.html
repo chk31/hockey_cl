@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-title" content="AIR HOCKEY">
 <meta name="theme-color" content="#000000">
 <title>アイテムエアホッケー</title>
-<meta name="version" content="1.82">
+<meta name="version" content="1.83">
 <link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Press+Start+2P&display=swap" rel="stylesheet">
 <style>
 /* VOICE: 80年代ゲームセンターの筐体。ピコピコ、チカチカ
@@ -38,7 +38,7 @@ canvas{position:fixed;left:0;top:0;width:100%;height:100%;display:block} /* 実�
 <script>
 {
 const ui=document.getElementById('ui'),g=ui.getContext('2d'),glc=document.getElementById('gl');
-const VER='1.82'; // バージョン（更新のたびに上げる。タイトル画面の右下に表示）
+const VER='1.83'; // バージョン（更新のたびに上げる。タイトル画面の右下に表示）
 /* 新しい版の確認：起動時とアプリに戻ったときに、キャッシュを使わずに公開中のページの版を読み、新しければタイトル画面で読み込み直す（別のURLにして古いキャッシュを避ける） */
 function verCheck(){try{fetch(location.pathname+'?vc='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/<meta name="version" content="([0-9.]+)">/);
   if(!m||+m[1]<=+VER)return;const go=()=>{const q=new URLSearchParams(location.search);if(q.get('v')===m[1])return;q.set('v',m[1]);location.replace(location.pathname+'?'+q)};
@@ -47,7 +47,7 @@ setTimeout(verCheck,1500);document.addEventListener('visibilitychange',()=>{if(!
 const FW=600,TRAY=110,GUT=48,FL=1000,TL=FL+2*TRAY+2*GUT,FY0=GUT+TRAY,FY1=FY0+FL,MID=FY0+FL/2,GW=220,PR=26,MR=40,MAXV=1680,WIN=7; // MAXV＝パックの最高速（v1.37 で旧ゲームスピード0.8倍を基準＝100%に。パックの速さの値はすべて旧値の0.8倍）
 /* 差し込み口（ローグライク版 rogue/rogue.js が書き換える。本体だけなら初期値のまま＝今と同じ動き）
    RULE.win＝勝ちの点数。プレイヤーごと：P[i].mr＝マレットの半径、P[i].hm＝打ったパックの速さの倍率、P[i].boxK＝箱の出る間隔の倍率、P[i].lifeK＝置いた物の持続の倍率、P[i].parK＝パリィ受付の倍率、P[i].iw＝アイテムの出やすさ。WB.t＝上のゴールを左右に広げる幅。SLOTS＝アイテム欄の数。置いた物の it.aim＝ジャンプ台が相手のゴールへ向けて飛ばす。P[1].parFrz＝パリィの停止中に CPU を完全に止める */
-const RULE={win:WIN,ev:null,hold:null}; // ev＝差し込み口：ジャンプ台・加速床にパックが触れたとき ev('jump'|'boost', 置物) を呼ぶ（ローグ版の得点計算用）
+const RULE={win:WIN,ev:null,hold:null,reach:0,cpu:null}; // reach＝CPU が中央線を越えられる幅（ローグ版の強敵の技）／cpu＝CPU の狙いを決めたあとに呼ぶ差し込み口 // ev＝差し込み口：ジャンプ台・加速床にパックが触れたとき ev('jump'|'boost', 置物) を呼ぶ（ローグ版の得点計算用）
 const mrOf=i=>P[i]&&P[i].mr||MR;
 const COL=['#ff0055','#00aaff'],DEEP=['#aa0000','#0055aa'],INK='#000',YEL='#ffff00',PX=3;
 const PIX='"Press Start 2P",monospace',DOT='"DotGothic16",monospace';
@@ -615,6 +615,7 @@ function cpuUpdate(dt){
   cpu.t-=dt;cpu.strike=Math.max(0,cpu.strike-dt);cpu.bank=Math.max(0,cpu.bank-dt);
   if(cpu.t<=0&&cpu.strike<=0){cpu.t=LV[lvl].re;cpuDecide()}
   aim(P[1],cpu.tx,cpu.ty);P[1].boost=cpu.strike>0?LV[lvl].pw:1;
+  if(RULE.cpu)RULE.cpu(dt);
   if(SUP.aim<0&&PAR.who<0&&(!BOSS.on||P[1].items.length))cpuItems(dt);
 }
 /* ================= ボス「NULL」 =================
@@ -1195,7 +1196,7 @@ function pdown(id,x,y){
   if(arm[hi]&&ctl(hi)){const a=arm[hi];arm[hi]=null;drags.set(id,{i:hi,slot:a.slot,type:a.type,x,y,t:a.t});return}
   const p=P[hi];if(!ctl(hi))return;p.ptr=id;aim(p,x,y);
 }
-function aim(p,x,y){const MR=mrOf(p.i);p.fx=x;p.fy=y;p.tx=clamp(x,MR,FW-MR);p.ty=p.i===0?clamp(y,MID+MR,FY1-MR):clamp(y,FY0+MR,MID-MR+(BOSS.on&&BOSS.rush>0?260:0))}
+function aim(p,x,y){const MR=mrOf(p.i);p.fx=x;p.fy=y;p.tx=clamp(x,MR,FW-MR);p.ty=p.i===0?clamp(y,MID+MR,FY1-MR):clamp(y,FY0+MR,MID-MR+Math.max(BOSS.on&&BOSS.rush>0?260:0,p.i===1?RULE.reach:0))}
 function move(e){
   e.preventDefault();const {x,y}=toL(e.clientX,e.clientY);
   if(guestOn()){guestMove(e.pointerId,x,y);return}

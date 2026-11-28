@@ -12,12 +12,15 @@ const RG={
   boss:{hp:3,lives:3,ph2:2,ph3:1},        // ボス：本体側の HP は3段階（2で第2段階、1で最終段階。実際の HP は RUN.hp）。lives は本体側の値で、実際のライフは RUN.life
   noItems:true,                           // ザコ・強敵はアイテム箱を使わない（技の物だけ）
   jumpT:10,chargeT:15,blockCD:15,tele:.8, // 強敵の技：ジャンプ台の間隔・スーパーシュートの間隔・バンパーを置き直すまで・前兆の時間
+  rush:{cd:9,t:2.2,reach:260,boost:1.3},  // RUSHER：間隔・突っ込む秒・中央線を越える幅・速さ（v1.83〜）
+  snipe:{cd:8,tele:1.1,v:640},            // SNIPER：間隔・狙う時間（予告線）・球の速さ
+  steal:{cd:10,t:2.6,reach:120,stun:1.5,safe:1}, // THIEF：間隔・盗むまでの秒・前に出る幅・当てたときのスタン・箱を取ったときのひるみ
   blockHP:3,
   infMe:false,infEnemy:false,             // 開発者メニュー：HP 無限（点を取られても減らない）
   parStun:.3,                             // パリィの時間停止が終わったあと、敵が動けない時間（秒）
   /* 戦力ポイント：試合ごとの予算 B を「基礎の動き d・強化パーク・技・技の強化」に割り振って敵を組み立てる（docs/ROGUE.md）。
      d は CPU の動きの強さ（0＝よわい、1＝ふつう、2＝つよい の数値を混ぜる）。強さの表示＝pow.base×pow.r^P（P＝使った戦力ポイント、上限 bud.max で 10000） */
-  cost:{hp:2,d:10,hard:3,big:3,wide:4,life:1,jumper:3,blocker:4,charger:5,up:1}, // d は 1.0 あたり
+  cost:{hp:2,d:10,hard:3,big:3,wide:4,life:1,jumper:3,blocker:4,charger:5,rusher:4,sniper:5,thief:3,up:1}, // d は 1.0 あたり
   cap:{hard:4,big:3,wide:3,life:3,up:3,hpUp:3},                                     // 敵のパークの Lv・技の強化の上限
   bud:{z:4,e0:6,e:5,max:60},          // 予算：ザコ＝z×周回、強敵＝e0＋e×周回、上限 max
   pow:{base:50,r:1.0923},             // 強さの表示（P=0 で 50、P=60 で 10000）
@@ -36,12 +39,20 @@ const STAGES=[{k:'zako',n:'DRONE'},{k:'elite',n:''},{k:'boss',n:'NULL'}];
 /* 数値のくせ（コスト0の入れ替え） */
 const QUIRK={speed:{n:'スピード型',f:L=>{L.sp*=1.2;L.err*=1.3}},prec:{n:'精密型',f:L=>{L.err*=.6;L.sp*=.85}},
   power:{n:'強打型',f:L=>{L.pw+=.2;L.tr=Math.max(0,L.tr-.1)}},guard:{n:'守備型',f:L=>{L.tr=Math.min(1,L.tr+.15);L.re*=.9;L.pw=Math.max(.8,L.pw-.1)}}};
-const SKILL_PREF={jumper:['hard','life'],blocker:['big'],charger:['hard']},SKILL_QUIRK={jumper:'speed',blocker:'guard',charger:'power'};
+const SKILL_PREF={jumper:['hard','life'],blocker:['big'],charger:['hard'],rusher:['hard'],sniper:['hard'],thief:['big']},SKILL_QUIRK={jumper:'speed',blocker:'guard',charger:'power',rusher:'speed',sniper:'prec',thief:'speed'};
 const SKILLS={
   jumper:{n:'JUMPER',d:'ジャンプ台を自分の陣地に置く',c:'#ff3366'}, // JUMPER のジャンプ台は色違い（向きなし＝本体と同じ性能）
   blocker:{n:'BLOCKER',d:'ゴールの前にかたいバンパー',c:IT.bumper.c},
   charger:{n:'CHARGER',d:'ときどきスーパーシュート',c:AURA},
+  // v1.83〜：攻めてくる・その攻めに隙がある強敵（NULL の技の予習）
+  rusher:{n:'RUSHER',d:'中央線を越えて突っ込んでくる',c:'#ff8800'},
+  sniper:{n:'SNIPER',d:'狙いを定めて高速シュート',c:'#00e5ff'},
+  thief:{n:'THIEF',d:'アイテム箱を盗みに来る',c:'#c0ff33'},
 };
+/* 二つ名（v1.83〜）：技の強化（E.up 1〜3）を名前で見せる */
+const EPI={jumper:['跳ねる','踊る','天翔ける'],blocker:['堅い','鉄壁の','不落の'],charger:['溜める','滾る','雷鳴の'],rusher:['荒ぶる','猛進の','暴走の'],sniper:['冷徹な','必中の','魔弾の'],thief:['すばやい','怪盗','大怪盗']};
+const epiOf=()=>{const k=RUN.skills[0],u=UP();return k&&u&&EPI[k]?EPI[k][Math.min(u,3)-1]:''};
+const enemyName=()=>{const e=RUN.enemy;if(!e)return STAGES[RUN.stage].n;const ep=epiOf();return (ep?ep+' ':'')+e.n};
 /* パッシブ（自分だけ）。apply はマッチ開始時に P[0] などへ書き込む */
 const PASS={
   // st＝ステータスアップ系：重ねがけできる（n＝重ねた数。同じカードをもう一度取ると Lv が上がり、枠は使わない）
@@ -182,7 +193,8 @@ function buildEnemy(){const k=STAGES[RUN.stage].k,C=RG.cost,E={kind:k,B:budget()
     while(pb>=C[q]&&(E.lv[q]||0)<RG.cap[q]){add(q);pb-=C[q]}
     if(!(RUN.loop===0&&E.B===0))E.quirk=pick(Object.keys(QUIRK))}
   else{ // 強敵：技を1つ必ず → 2周目から技の強化 → 余りの3割で HP → 残りは技と相性のよいパーク
-    E.skill=pick(Object.keys(SKILLS));R-=C[E.skill];
+    {const all=Object.keys(SKILLS);let un=all.filter(q=>!(RUN.seenE||[]).includes(q));if(!un.length){RUN.seenE=[];un=all}E.skill=pick(un);RUN.seenE=(RUN.seenE||[]).concat(E.skill)} // 出る順番：このランでまだ会っていない強敵から（全部会ったら一巡）
+    R-=C[E.skill];
     if(RUN.loop>=1){E.up=Math.min(RG.cap.up,Math.floor(Math.max(0,R)/8));R-=E.up*C.up}
     E.hpUp=Math.min(RG.cap.hpUp,Math.floor(Math.max(0,R)*.3/C.hp));R-=E.hpUp*C.hp;
     const pool=['hard','big','wide'].concat(E.skill==='jumper'?['life']:[]),pref=SKILL_PREF[E.skill];
@@ -316,17 +328,17 @@ function hpMaxFor(){const k=STAGES[RUN.stage].k;if(k==='boss')return SC.hp.nullH
 const newMst=()=>({wall:0,parry:0,smash:0,stun:0,item:0,goals:0,lost:0,rallyMax:0});
 function accRound(scorer){const m=RUN.mst;if(!m)return;for(const k of ['wall','parry','smash','stun','item'])m[k]+=CR[k];m.rallyMax=Math.max(m.rallyMax,rally||0);if(scorer===0)m.goals++;else m.lost++;for(const k of ['wall','parry','smash','stun','item'])CR[k]=0} // 1ラウンドの回数を試合の合計へ
 function logMatch(win){const m=RUN.mst||newMst(),st=STAGES[RUN.stage],sh=RUN.shots;
-  RUN.log.push({no:RUN.log.length+1,loop:RUN.loop||0,kind:st.k,enemy:RUN.enemy?RUN.enemy.n:st.n,d:+curD().toFixed(2),pow:Math.round(powOf(curP())),hpMax:RUN.hpMax,win,life:RUN.life,cnt:Object.assign({},m),
+  RUN.log.push({no:RUN.log.length+1,loop:RUN.loop||0,kind:st.k,enemy:st.k==='boss'?'NULL':enemyName(),d:+curD().toFixed(2),pow:Math.round(powOf(curP())),hpMax:RUN.hpMax,win,life:RUN.life,cnt:Object.assign({},m),
     shots:sh.map(x=>({kind:x.kind,c:x.cEff,T:x.T,rm:x.rm,rally:x.rally,dmg:x.dmg,kill:x.kill,tricks:x.tricks.map(t=>t.n+'+'+t.v.toFixed(2)),perks:x.perks.slice()})),
     perks:RUN.pass.map(k=>PASS[k].n+(PASS[k].st?'Lv'+(RUN.lv[k]||1):'')).join('・')})}
-function startMatch(){RUN.mst=newMst();RUN.double=false;RUN.tele=[];RUN.sc=null;RUN.shots=[];RUN.breakT=0;RUN.pops=[];RUN.expl=false;RUN.chip=0;RUN.hahen=0;if(!(RUN.life>0))RUN.life=SC.life.max;RUN.sk={jump:RG.jumpT*.6,charge:RG.chargeT*.6,block:1.5};
+function startMatch(){RUN.mst=newMst();RUN.double=false;RUN.tele=[];RUN.sc=null;RUN.shots=[];RUN.breakT=0;RUN.pops=[];RUN.expl=false;RUN.chip=0;RUN.hahen=0;if(!(RUN.life>0))RUN.life=SC.life.max;RUN.sk={jump:RG.jumpT*.6,charge:RG.chargeT*.6,block:1.5,rush:RG.rush.cd*.5,snipe:RG.snipe.cd*.4,steal:3};skReset();
   const st=STAGES[RUN.stage];
   if(st.k==='boss'){BOSS.on=false;Object.assign(LV[3],bossLv());bossStart()}
   else{bossOff();LV[4]=stageLv();start('cpu',4)}
   RULE.win=RG.hp;RUN.hpMax=hpMaxFor();RUN.hp=RUN.hpMax;RUN.hpShow=RUN.hpMax;RUN.durMax=duraFor();RUN.dur=0;RUN.durFlash=0;applyMods();resetCS();P[0].box.cd=4*(P[0].boxK||1);P[0].items=(RUN.items||[]).slice(0,SLOTS); // アイテム欄は前の試合から持ち越し
   if(st.k!=='boss'&&RG.noItems){const b=P[1].box;b.on=false;b.cd=99;P[1].items=[]} // ザコ・強敵は箱を出さない（毎フレーム 99 に戻す）
   RUN.reached=Math.max(RUN.reached,RUN.stage+1)}
-function newRun(){Object.assign(RUN,{log:[],mst:null,on:true,stage:0,loop:0,wins:0,rwN:0,life:SC.life.max,carry:0,nextC:0,maxDmg:0,items:[],pass:[],lv:{},skills:[],double:false,reached:0,startPerk:null});
+function newRun(){Object.assign(RUN,{seenE:[],log:[],mst:null,on:true,stage:0,loop:0,wins:0,rwN:0,life:SC.life.max,carry:0,nextC:0,maxDmg:0,items:[],pass:[],lv:{},skills:[],double:false,reached:0,startPerk:null});
   openPick('start')} // 最初のパークは3系統から1つ選ぶ（v1.81〜）
 /* 次の相手を組み立てる（ボスは固定） */
 function pickEnemy(){const k=STAGES[RUN.stage].k;if(k==='boss'){RUN.E=null;RUN.skills=[];RUN.enemy=null;RUN.epass=[];RUN.elv={};return}
@@ -412,7 +424,7 @@ bumperHit=function(it,r){
 const _superFire=superFire;
 superFire=function(){const i=SUP.aim,r=_superFire();if(RUN.on&&i===0)setC('sup');return r};
 const _serve=serve;
-serve=function(side){const r=_serve(side);if(RUN.on)resetCS();return r};
+serve=function(side){const r=_serve(side);if(RUN.on){resetCS();skReset()}return r};
 RULE.ev=(k,it)=>{if(RUN.on&&it&&it.o===0&&state==='play'){if(k==='jump')setC('jump');else if(k==='boost')setC('boost')}}; // 自分の加速床・ジャンプ台
 /* パックを C の色に（3D の本体）。パックの枠は黄色で固定、一番上の 2D レイヤーで必ず描く（drawPuckRing） */
 const _render3D=render3D;let puckTinted=false;
@@ -460,6 +472,7 @@ update=function(dt){
   if(RUN.on&&state==='play'&&live&&PAR.who<0&&SUP.aim<0&&pl('chiku')&&CS.c>0&&puck.y>MID&&!puck.boom){ // 蓄気：自陣で持つ間、1秒ごとに C がたまる
     CS.hold+=dt;if(CS.hold>=1){CS.hold-=1;const old=CS.tier;CS.c=CS.c+8*pl('chiku');CS.tier=tierOf(CS.c);CS.pk.add('chiku');if(CS.tier>old)pop('C '+fmtN(CS.c),puck.x,puck.y-52,tierHex(CS.tier),22,1)}}
   else if(puck.y<=MID)CS.hold=0;
+  if(RUN.on&&RUN.steal>0&&state==='play'&&live&&PAR.who<0&&SUP.aim<0)stealTick(dt,lt0);
   if(RUN.on&&par0===0&&lt0!==1&&puck.lastTouch===1&&RUN.pass.includes('tsuki'))stunE(.3*(RUN.lv.tsuki||1),'tsuki'); // つらぬき：パリィ球に当たった敵
   for(const k in RUN.pfl)RUN.pfl[k]=Math.max(0,RUN.pfl[k]-dt);
   if(state==='over'&&RUN.on){const win=BOSS.on?BOSS.result==='win':P[0].score>=RULE.win;RUN.res=win?'win':'lose';state='rg_res';RUN.t=0;if(win)RUN.wins++;logMatch(win);RUN.items=P[0].items.filter(k=>k!=='restore');
@@ -474,11 +487,36 @@ function skills(dt){if(!live||PAR.who>=0||SUP.aim>=0)return;const S=RUN.skills;
   if(S.includes('jumper')){RUN.sk.jump-=dt;if(RUN.sk.jump<=0){RUN.sk.jump=RG.jumpT*Math.pow(.8,UP());skillFire('jumper')}}
   if(S.includes('blocker')){const alive=placed.some(q=>q.rgBlock&&!q.dead);if(!alive&&!RUN.tele.some(t=>t.k==='blocker')){RUN.sk.block-=dt;if(RUN.sk.block<=0){RUN.sk.block=RG.blockCD*Math.pow(.8,UP());skillFire('blocker')}}}
   if(S.includes('charger')&&!P[1].pw){RUN.sk.charge-=dt;if(RUN.sk.charge<=RG.tele&&!RUN.tele.some(t=>t.k==='charger'))skillFire('charger');}
+  const k8=Math.pow(.8,UP());
+  if(S.includes('rusher')){if(RUN.rushT>0){RULE.reach=RG.rush.reach;RUN.rushT-=dt;if(RUN.rushT<=0)rushEnd()}
+    else if(!RUN.tele.some(t=>t.k==='rusher')){RUN.sk.rush-=dt;if(RUN.sk.rush<=0&&puck.y<MID+100){RUN.sk.rush=RG.rush.cd*k8;RUN.rushN=UP()>=2?1:0;skillFire('rusher')}}}
+  if(S.includes('sniper')&&!RUN.tele.some(t=>t.k==='sniper')){RUN.sk.snipe-=dt;if(RUN.sk.snipe<=0&&puck.y<MID-60&&puck.air===0){RUN.sk.snipe=RG.snipe.cd*k8;skillFire('sniper')}}
+  if(S.includes('thief')&&RUN.steal<=0){RUN.sk.steal-=dt;if(RUN.sk.steal<=0&&P[0].box.on){RUN.sk.steal=RG.steal.cd*k8;skillFire('thief')}}
 }
-function skillFire(k){const T=RG.tele;beep(1760,.05,'square',.05);beep(1760,.05,'square',.05,.12);
+function skReset(){RUN.rushT=0;RUN.rushN=0;RUN.steal=0;RULE.reach=0;RUN.tele=(RUN.tele||[]).filter(t=>t.k!=='sniper'&&t.k!=='rusher')}
+/* CPU の狙いを決めたあと（本体の cpuUpdate から）：技の最中は狙いを上書きする */
+RULE.cpu=function(dt){if(!RUN.on||BOSS.on||state!=='play')return;const b=P[1];
+  if(RUN.rushT>0&&b.stun<=0){cpu.t=.1;cpu.strike=0;aim(b,puck.x,puck.y-30);b.boost=RG.rush.boost*(UP()>=3?1.15:1)} // とっしん：中央線を越えてパックを追う（ゴールはがら空き）
+  else if(RUN.steal>0&&b.stun<=0){cpu.t=.1;cpu.strike=0;aim(b,P[0].box.x,MID+40);b.boost=1} // どろぼう：箱の方へ前に出る（打たない）
+  else if(RUN.tele.some(t=>t.k==='sniper')&&puck.y<MID-30){cpu.t=.1;cpu.strike=0;aim(b,puck.x,Math.max(FY0+mrOf(1),puck.y-115));b.boost=1}} // 狙撃の前兆：球の後ろで止まる
+function rushEnd(){RUN.rushT=0;RULE.reach=0;if(RUN.rushN>0){RUN.rushN--;skillFire('rusher',.5)}}
+function snipeFire(t){if(!(puck.y<MID-30)||puck.air>0)return;const b=P[1];let dx=t.tx-puck.x,dy=FY1+40-puck.y;const d=Math.hypot(dx,dy);dx/=d;dy/=d; // NULL のツイン加速ショットの弱い版
+  for(const L of [130,270]){const x=clamp(puck.x+dx*L,60,FW-60),y=clamp(puck.y+dy*L,FY0+80,FY1-160);bossPlaceBoost(x,y,dx,dy)}
+  b.x=b.tx=clamp(puck.x-dx*72,MR,FW-MR);b.y=b.ty=clamp(puck.y-dy*72,FY0+MR,MID-MR);const v=RG.snipe.v*(1+.08*UP());
+  Object.assign(puck,{vx:dx*v,vy:dy*v,lastTouch:1,sup:-1,par:-1});hit(b.x+dx*MR,b.y+dy*MR,v,'',1);slide(300,1400,.2,'sawtooth',.06)}
+function stealTick(dt,lt0){const bx=P[0].box,b=P[1];
+  if(!bx.on){RUN.steal=0;RULE.reach=0;stunE(RG.steal.safe,null);pop('SAFE!',b.x,b.y-60,'#c0ff33',22,1);return} // 先に箱を取った：どろぼうはひるむ
+  if(lt0===0&&puck.lastTouch===1){RUN.steal=0;RULE.reach=0;stunE(RG.steal.stun,null);pop('BLOCK!',b.x,b.y-60,'#c0ff33',24,1);juice(10,.06,.6,.2,'#c0ff33');return} // 前に出たところに当てた
+  RUN.steal-=dt;if(RUN.steal>0)return;RUN.steal=0;RULE.reach=0;
+  bx.on=false;bx.cd=10*(P[0].boxK||1);addFx('wave',bx.x,bx.y,90,'','#c0ff33');const f=addFx('fly',bx.x,bx.y,1,'super',COL[1]);if(f){f.tx=b.x;f.ty=b.y}
+  const ks=KEYS.filter(k=>IW[k]>0&&k!=='super');b.items=[pick(ks.length?ks:['boost'])];cpu.cd=.8;seq([400,300],.08,'square',.06);pop('うばわれた!',bx.x,bx.y-60,'#ff3355',22,1.2)}
+function skillFire(k,tl){const T=RG.tele;beep(1760,.05,'square',.05);beep(1760,.05,'square',.05,.12);
   if(k==='jumper'){let x=0,y=0;for(let n=0;n<10;n++){x=rnd(110,FW-110);y=rnd(FY0+250,MID-130);if(!placed.some(q=>Math.hypot(q.x-x,q.y-y)<120))break}
     RUN.tele.push({k,x,y,t:T,go:()=>{const it={id:++pid,type:'jump',x,y,o:1,age:0,life:9.6*(P[1].lifeK||1),hit:0,mesh:null,rgJ:true};placed.push(it);enemyJumpMesh(it);sfx('place',x);addFx('wave',x,y,IT.jump.r+60,'',SKILLS.jumper.c)}})}
   else if(k==='blocker'){const x=FW/2,y=FY0+200;RUN.tele.push({k,x,y,t:T,go:()=>{placed.push({id:++pid,type:'bumper',x,y,o:1,age:0,life:1e9,hit:0,mesh:null,mega:true,hp:RG.blockHP+UP(),rgBlock:true});sfx('place',x);addFx('wave',x,y,IT.bumper.r+60,'',IT.bumper.c)}})}
+  else if(k==='rusher'){RUN.tele.push({k,x:0,y:0,t:tl||T,go:()=>{RUN.rushT=RG.rush.t+(UP()>=1?.5:0);RULE.reach=RG.rush.reach;slide(200,900,.3,'sawtooth',.07)}})}
+  else if(k==='sniper'){const tx=FW/2+(P[0].x>FW/2?-1:1)*rnd(30,80);const t={k,x:0,y:0,tx,t:RG.snipe.tele,go:()=>snipeFire(t)};RUN.tele.push(t)}
+  else if(k==='thief'){RUN.steal=RG.steal.t*(1-.08*UP());RUN.stealMax=RUN.steal;RULE.reach=RG.steal.reach}
   else if(k==='charger'){RUN.tele.push({k,x:0,y:0,t:T,go:()=>{RUN.sk.charge=RG.chargeT*Math.pow(.8,UP());const b=P[1];if(b.pw)return;b.pw=true;addFx('wave',b.x,b.y,110,'',AURA);sfx('pwr')}})}}
 
 /* JUMPER のジャンプ台の 3D：先に作って色を変える（台も上の絵も SKILLS.jumper.c に） */
@@ -665,7 +703,7 @@ function drawTop(){if(!RUN.on||!(MATCH_ST()||state==='rg_res'))return;const boss
   RUN.hpShow+=(RUN.hp-RUN.hpShow)*.12;if(Math.abs(RUN.hpShow-RUN.hp)<.5)RUN.hpShow=RUN.hp;
   if(!boss){g.fillStyle='#000';g.fillRect(-40,-40,FW+80,FY0-26+40);
     ptext(e?e.n:st.n,28,36,e&&e.n.length>6?20:24,e?e.c:'#ffffff',PIX,'left');
-    ptext((RUN.loop?'LOOP '+RUN.loop+'・':'')+diffName(curD())+(RUN.E&&RUN.E.quirk?'・'+QUIRK[RUN.E.quirk].n:''),28,76,14,'#bbbbbb',DOT,'left');
+    ptext((RUN.loop?'LOOP '+RUN.loop+'・':'')+(epiOf()?epiOf()+'・':'')+diffName(curD())+(RUN.E&&RUN.E.quirk&&!epiOf()?'・'+QUIRK[RUN.E.quirk].n:''),28,76,14,'#bbbbbb',DOT,'left');
     RUN.epass.slice(0,6).forEach((k,j)=>passIcon(k,250+j*34,84,28,false,RUN.elv[k]||1));
     {const v=powOf(curP());ptext('PWR '+fmtN(v),FW-24,86,13,powCol(v),PIX,'right')}}
   else{g.fillStyle='#000';g.fillRect(228,14,FW-228+40,50)}
@@ -697,9 +735,13 @@ function overlay(){
     frame(0,()=>{const n=RUN.pass.length,cols=n<=2?2:n<=6?3:4,s=cols===2?38:cols===3?26:19,gp=s+3,rows=Math.ceil(Math.min(n,12)/cols),y0=FY1+56-(rows-1)*gp/2; // 自分のパーク（多いときは小さく並べる。12個まで）
       RUN.pass.slice(0,12).forEach((k,j)=>passIcon(k,426+s/2+(j%cols)*gp,y0+Math.floor(j/cols)*gp,s,(RUN.pfl[k]||0)>0,RUN.lv[k]||1));if(n>12)ptext('+'+(n-12),500,FY1+100,12,'#fff');if(RUN.double){ptext('×2',412,FY1+100,16,blink(6)?YEL:'#ff0055')}});
     // 強敵の技の前兆・耐久
-    for(const t of RUN.tele){const a=1-t.t/RG.tele;if(t.k==='charger'){const b=P[1];for(let j=0;j<14;j++){const an=j/14*6.2832+clock*6;sq(b.x+Math.cos(an)*(mrOf(1)+16),b.y+Math.sin(an)*(mrOf(1)+16),8,blink(10)?'#fff':AURA)}}
-      else{const c=t.k==='jumper'?SKILLS.jumper.c:IT.bumper.c,R=60-a*20;for(let j=0;j<16;j++){const an=j/16*6.2832;if(blink(8))sq(t.x+Math.cos(an)*R,t.y+Math.sin(an)*R,8,c)}}
-      if(blink(6))ptext('!',t.k==='charger'?P[1].x:t.x,(t.k==='charger'?P[1].y:t.y)-70,24,YEL)}
+    for(const t of RUN.tele){const a=1-t.t/RG.tele,onE=t.k==='charger'||t.k==='rusher'||t.k==='sniper';
+      if(t.k==='sniper'){const dx=t.tx-puck.x,dy=FY1+40-puck.y,d=Math.hypot(dx,dy);for(let j=1;j<26;j++){const q=j/26,x=puck.x+dx*q,y=puck.y+dy*q;if(((j+Math.floor(clock*16))%4)!==0){sq(x,y,14,'#000');sq(x,y,9,blink(10)?'#ffffff':SKILLS.sniper.c)}}} // 予告線
+      if(onE){const b=P[1],c=t.k==='charger'?AURA:SKILLS[t.k].c;for(let j=0;j<14;j++){const an=j/14*6.2832+clock*6;sq(b.x+Math.cos(an)*(mrOf(1)+16),b.y+Math.sin(an)*(mrOf(1)+16),8,blink(10)?'#fff':c)}}
+      else if(!onE){const c=t.k==='jumper'?SKILLS.jumper.c:IT.bumper.c,R=60-a*20;for(let j=0;j<16;j++){const an=j/16*6.2832;if(blink(8))sq(t.x+Math.cos(an)*R,t.y+Math.sin(an)*R,8,c)}}
+      if(blink(6))ptext('!',onE?P[1].x:t.x,(onE?P[1].y:t.y)-70,24,YEL)}
+    if(RUN.steal>0&&P[0].box.on){const bx=P[0].box;ring(bx.x,bx.y,46,RUN.steal*GRACE/RUN.stealMax,'#c0ff33');if(blink(6))ptext('!',P[1].x,P[1].y-70,24,YEL)}
+    if(RUN.rushT>0&&blink(8)){const b=P[1];for(let j=0;j<8;j++){const an=j/8*6.2832;sq(b.x+Math.cos(an)*(mrOf(1)+10),b.y+Math.sin(an)*(mrOf(1)+10),6,SKILLS.rusher.c)}}
     for(const it of placed)if(it.aim&&!it.dead){const a=boostDir(it.o,it.x,it.y),c=it.o?COL[1]:COL[0];for(let j=0;j<3;j++){const t=((clock*2+j/3)%1),x=it.x+a.dx*(20+t*44),y=it.y+a.dy*(20+t*44);sq(x,y,8,'#000');sq(x,y,5,c)}} // ジャンプ台の向き（流れる点）
     if(!BOSS.on)for(const it of placed)if(it.rgBlock&&!it.dead)for(let j=0;j<it.hp;j++){sq(it.x-12+j*12,it.y-50,10,'#000');sq(it.x-12+j*12,it.y-50,6,'#cc88ff')}
   }
@@ -711,8 +753,9 @@ function overlay(){
       const b=best();if(b.clears)ptext('CLEAR ×'+b.clears+(b.loop?'  LOOP '+b.loop:''),FW/2,MID+232,14,YEL);else if(b.best)ptext('BEST '+b.best+'/3',FW/2,MID+232,14,'#aaa');
       ptext('v'+VER,FW-50,MID+262,10,'#777',PIX,'right')})}
   else if(state==='rg_intro'){dim(.78);const st=STAGES[RUN.stage],e=RUN.enemy;frame(0,()=>{
-      ptext(RUN.loop?'ENDLESS  LOOP '+RUN.loop:'STAGE '+(RUN.stage+1)+'/3',FW/2,MID-214,20,RUN.loop?'#ff0055':'#aaa');
-      {const v=powOf(curP());ptext('POWER',FW/2,MID-170,13,'#999');ptext(fmtN(v),FW/2,MID-130,36,powCol(v));ptext('HP '+fmtN(hpMaxFor()),FW/2,MID-100,15,'#cccccc',PIX)}
+      ptext(RUN.loop?'ENDLESS  LOOP '+RUN.loop:'STAGE '+(RUN.stage+1)+'/3',FW/2,MID-214-(st.k!=='boss'&&epiOf()?30:0),20,RUN.loop?'#ff0055':'#aaa');
+      {const v=powOf(curP()),eo=st.k!=='boss'&&epiOf()?24:0;ptext('POWER',FW/2,MID-176-eo,13,'#999');ptext(fmtN(v),FW/2,MID-140-eo,36,powCol(v));ptext('HP '+fmtN(hpMaxFor()),FW/2,MID-110-eo,15,'#cccccc',PIX)}
+      if(st.k!=='boss'&&epiOf())ptext(epiOf(),FW/2,MID-104,24,e?e.c:'#fff',DOT); // 二つ名
       ptext(st.k==='boss'?'NULL':e?e.n:st.n,FW/2,MID-66,40,st.k==='boss'?'#ff0055':e?e.c:'#fff');
       ptext(st.k==='boss'?'ボス・HP '+fmtN(SC.hp.nullHp):(e?e.d:'')+'',FW/2,MID-16,18,'#fff',DOT);
       if(st.k!=='boss')ptext(diffName(curD())+'の動き'+(RUN.E&&RUN.E.quirk?'・'+QUIRK[RUN.E.quirk].n:''),FW/2,e?MID+12:MID-16,18,'#ccc',DOT);
