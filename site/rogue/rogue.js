@@ -139,7 +139,7 @@ const FXT_P={hard:n=>'打つ速さ +'+12*n+'%',big:n=>'マレット +'+25*n+'%',
   jitan:n=>'敵の陣地で持てる時間 '+jitanS(n)+'秒（ふつうは'+HOLD+'秒）',curve:n=>'自分が打った球が曲がる '+(RG.curve*n).toFixed(1)+'/秒',kankyu:n=>'真ん中を越えると +'+12*n+'%（1打に1回）',brkext:n=>'GUARD BREAK のスタン '+(RG.dura.stun+n)+'秒',
   jump:n=>'出やすさ '+RG.jumpW[Math.min(n,RG.jumpW.length-1)]+'（ほかは5）・敵の方へ飛ぶ',homing:n=>'曲がる強さ ×'+n+(n>=2?'・跳ね返っても'+RG.homeT+'秒':''),slot:()=>'アイテム欄 3つ'};
 const FXT_E={hard:n=>'打つ速さ +'+12*n+'%',big:n=>'マレット +'+25*n+'%',wide:n=>'自分のゴール 左右に +'+Math.min(20*n,WSEG-RC),life:n=>'ジャンプ台 ×'+(1+.6*n).toFixed(1)};
-const RUN={shots:[],breakT:0,dur:0,durMax:300,durFlash:0,life:7,hp:100,hpMax:100,hpShow:100,hpFlash:0,sc:null,scT:0,pops:[],carry:0,nextC:0,maxDmg:0,expl:false,home:0,listMode:'run',listPg:0,sbBack:null,dOv:null,pOv:null,E:null,items:[],listBack:null,on:false,stage:0,loop:0,wins:0,pass:[],epass:[],lv:{},elv:{},fav:'jump',skills:[],ov:{},cpuOv:{},double:false,res:null,t:0,cards:[],enemy:null,
+const RUN={log:[],mst:null,shots:[],breakT:0,dur:0,durMax:300,durFlash:0,life:7,hp:100,hpMax:100,hpShow:100,hpFlash:0,sc:null,scT:0,pops:[],carry:0,nextC:0,maxDmg:0,expl:false,home:0,listMode:'run',listPg:0,sbBack:null,dOv:null,pOv:null,E:null,items:[],listBack:null,on:false,stage:0,loop:0,wins:0,pass:[],epass:[],lv:{},elv:{},fav:'jump',skills:[],ov:{},cpuOv:{},double:false,res:null,t:0,cards:[],enemy:null,
   sk:{jump:0,charge:0,block:0},tele:[],pfl:{},reached:0};
 let SB_FREEZE=false,SB_SLOW=false;
 
@@ -295,7 +295,7 @@ function chipHit(x,y){if(RG.infEnemy)return;const dmg=Math.max(1,Math.floor(CS.c
   pop(fmtN(dmg),x,y,'#8aff5a',14,.7,-30);
   if(RUN.hp<=0)chipKill()}
 function chipKill(){directKill('chip','shinshoku',RUN.chip)}
-function directKill(kind,key,total){ // ゴール以外の勝ち方をゴールに合流させる：スコアを勝ち点-1（ボスは HP 1）にしておいて本体の goal を呼ぶ
+function directKill(kind,key,total){accRound(0); // ゴール以外の勝ち方をゴールに合流させる：スコアを勝ち点-1（ボスは HP 1）にしておいて本体の goal を呼ぶ
   RUN.shots.push({kind,c:0,cEff:0,mm:1,mnote:[],T:0,sum:0,rm:1,rally:0,tricks:[],perks:[key],dmg:total||0,kill:true,min:false,tier:0});
   if(BOSS.on)BOSS.hp=1;else{P[0].score=RULE.win-1;addFx('nulldie',P[1].x,P[1].y,1,'','#3dff7a')}
   _goal(0)}
@@ -313,14 +313,20 @@ function hpMaxFor(){const k=STAGES[RUN.stage].k;if(k==='boss')return SC.hp.nullH
   return Math.round(H.zako*(k==='elite'?H.elite:1)*gr*(1+SC.hpStep*(RUN.E?RUN.E.hpUp||0:0)))}
 
 /* ---- 試合を始める ---- */
-function startMatch(){RUN.double=false;RUN.tele=[];RUN.sc=null;RUN.shots=[];RUN.breakT=0;RUN.pops=[];RUN.expl=false;RUN.chip=0;RUN.hahen=0;if(!(RUN.life>0))RUN.life=SC.life.max;RUN.sk={jump:RG.jumpT*.6,charge:RG.chargeT*.6,block:1.5};
+const newMst=()=>({wall:0,parry:0,smash:0,stun:0,item:0,goals:0,lost:0,rallyMax:0});
+function accRound(scorer){const m=RUN.mst;if(!m)return;for(const k of ['wall','parry','smash','stun','item'])m[k]+=CR[k];m.rallyMax=Math.max(m.rallyMax,rally||0);if(scorer===0)m.goals++;else m.lost++;for(const k of ['wall','parry','smash','stun','item'])CR[k]=0} // 1ラウンドの回数を試合の合計へ
+function logMatch(win){const m=RUN.mst||newMst(),st=STAGES[RUN.stage],sh=RUN.shots;
+  RUN.log.push({no:RUN.log.length+1,loop:RUN.loop||0,kind:st.k,enemy:RUN.enemy?RUN.enemy.n:st.n,d:+curD().toFixed(2),pow:Math.round(powOf(curP())),hpMax:RUN.hpMax,win,life:RUN.life,cnt:Object.assign({},m),
+    shots:sh.map(x=>({kind:x.kind,c:x.cEff,T:x.T,rm:x.rm,rally:x.rally,dmg:x.dmg,kill:x.kill,tricks:x.tricks.map(t=>t.n+'+'+t.v.toFixed(2)),perks:x.perks.slice()})),
+    perks:RUN.pass.map(k=>PASS[k].n+(PASS[k].st?'Lv'+(RUN.lv[k]||1):'')).join('・')})}
+function startMatch(){RUN.mst=newMst();RUN.double=false;RUN.tele=[];RUN.sc=null;RUN.shots=[];RUN.breakT=0;RUN.pops=[];RUN.expl=false;RUN.chip=0;RUN.hahen=0;if(!(RUN.life>0))RUN.life=SC.life.max;RUN.sk={jump:RG.jumpT*.6,charge:RG.chargeT*.6,block:1.5};
   const st=STAGES[RUN.stage];
   if(st.k==='boss'){BOSS.on=false;Object.assign(LV[3],bossLv());bossStart()}
   else{bossOff();LV[4]=stageLv();start('cpu',4)}
   RULE.win=RG.hp;RUN.hpMax=hpMaxFor();RUN.hp=RUN.hpMax;RUN.hpShow=RUN.hpMax;RUN.durMax=duraFor();RUN.dur=0;RUN.durFlash=0;applyMods();resetCS();P[0].box.cd=4*(P[0].boxK||1);P[0].items=(RUN.items||[]).slice(0,SLOTS); // アイテム欄は前の試合から持ち越し
   if(st.k!=='boss'&&RG.noItems){const b=P[1].box;b.on=false;b.cd=99;P[1].items=[]} // ザコ・強敵は箱を出さない（毎フレーム 99 に戻す）
   RUN.reached=Math.max(RUN.reached,RUN.stage+1)}
-function newRun(){Object.assign(RUN,{on:true,stage:0,loop:0,wins:0,rwN:0,life:SC.life.max,carry:0,nextC:0,maxDmg:0,items:[],pass:[],lv:{},skills:[],double:false,reached:0,startPerk:null});
+function newRun(){Object.assign(RUN,{log:[],mst:null,on:true,stage:0,loop:0,wins:0,rwN:0,life:SC.life.max,carry:0,nextC:0,maxDmg:0,items:[],pass:[],lv:{},skills:[],double:false,reached:0,startPerk:null});
   openPick('start')} // 最初のパークは3系統から1つ選ぶ（v1.81〜）
 /* 次の相手を組み立てる（ボスは固定） */
 function pickEnemy(){const k=STAGES[RUN.stage].k;if(k==='boss'){RUN.E=null;RUN.skills=[];RUN.enemy=null;RUN.epass=[];RUN.elv={};return}
@@ -367,6 +373,7 @@ function nextStage(){if(RUN.loop===0&&RUN.stage<2)RUN.stage++;else if(RUN.loop>0
 const _goal=goal;
 goal=function(scorer){
   if(!RUN.on)return _goal(scorer);
+  accRound(scorer);
   const expl=RUN.expl;RUN.expl=false;RUN.sc=null;RUN.scT=0;
   if(scorer===1){ // 敵のゴール：ライフ −1（いつも1）
     if(!RG.infMe)RUN.life--;const dead=RUN.life<=0;RUN.sc={life:true};CS.streak=0;
@@ -455,7 +462,7 @@ update=function(dt){
   else if(puck.y<=MID)CS.hold=0;
   if(RUN.on&&par0===0&&lt0!==1&&puck.lastTouch===1&&RUN.pass.includes('tsuki'))stunE(.3*(RUN.lv.tsuki||1),'tsuki'); // つらぬき：パリィ球に当たった敵
   for(const k in RUN.pfl)RUN.pfl[k]=Math.max(0,RUN.pfl[k]-dt);
-  if(state==='over'&&RUN.on){const win=BOSS.on?BOSS.result==='win':P[0].score>=RULE.win;RUN.res=win?'win':'lose';state='rg_res';RUN.t=0;if(win)RUN.wins++;RUN.items=P[0].items.filter(k=>k!=='restore');
+  if(state==='over'&&RUN.on){const win=BOSS.on?BOSS.result==='win':P[0].score>=RULE.win;RUN.res=win?'win':'lose';state='rg_res';RUN.t=0;if(win)RUN.wins++;logMatch(win);RUN.items=P[0].items.filter(k=>k!=='restore');
     if(win&&STAGES[RUN.stage].k!=='boss')setTimeout(()=>_seq([523,659,784,1047],.08,'square',.06),300);
     if(!win)setTimeout(()=>_seq([392,330,262,196],.14,'square',.07),400)}
   if(RUN.on&&RG.noItems&&!BOSS.on&&P[1].box.cd>=90){P[1].box.on=false;P[1].box.cd=99}
@@ -496,7 +503,9 @@ pdown=function(id,x,y){
     openPick(STAGES[RUN.stage].k==='boss'?'boss':'normal');return}
   if(state==='rg_list'){if(RUN.t<.2)return;listTap(l);return}
   if(state==='rg_pick'){if(RUN.t<.5)return;if(inR(l,PK_BTN)){openList();return}if(inR(l,RR_BTN)){reroll();return}if(inR(l,SK_BTN)){skipReward();return}for(let k=0;k<RUN.cards.length;k++)if(inR(l,CARD(k))){takeCard(k);return}return}
-  if(state==='rg_end'){if(RUN.t<1)return;const b=best();if(RUN.res==='lose')saveBest(Object.assign(b,{best:Math.max(b.best||0,RUN.reached),wins:Math.max(b.wins||0,RUN.wins),loop:Math.max(b.loop||0,RUN.loop)}));toTitle();beep(660,.06);return}
+  if(state==='rg_end'){if(RUN.t<1)return;
+    if(inR(l,END_COPY)){copyText(runReport(),ok=>{RUN.copied=ok?1:2;if(!ok)showReportBox();beep(ok?880:300,.06)});return}
+    if(inR(l,END_TTL)){const b=best();if(RUN.res==='lose')saveBest(Object.assign(b,{best:Math.max(b.best||0,RUN.reached),wins:Math.max(b.wins||0,RUN.wins),loop:Math.max(b.loop||0,RUN.loop)}));RUN.copied=0;toTitle();beep(660,.06)}return}
 };
 const resWait=()=>BOSS.on&&RUN.res==='win'?2.6:1.2;
 
@@ -571,32 +580,86 @@ function drawScore0(s,t){
   if(s.life){const a=Math.min(1,t*4);g.globalAlpha=a;ptext('LIFE −1',FW/2,MID-60,34,'#ff3355',PIX);g.globalAlpha=1;return}
   const col=tierHex(s.tier!=null?s.tier:CS.tier),ratio=s.total/RUN.hpMax,R=Math.min(ratio,1.2); // 表示の大きさは HP 比（どれだけ削ったか）で決める
   const n=s.tricks.length,per=5; // トリックの加算（1ラウンド中の動きを全部）
-  s.tricks.forEach((tk,j)=>{if(t<.08+j*.07)return;const row=Math.floor(j/per),cn=Math.min(per,n-row*per),k=j%per;ptext(tk.n+' +'+tk.v.toFixed(2),FW/2+(k-(cn-1)/2)*112,MID-216+row*22,10,tk.col,PIX)});
+  s.tricks.forEach((tk,j)=>{if(t<.08+j*.07)return;const row=Math.floor(j/per),cn=Math.min(per,n-row*per),k=j%per;ptext(tk.n+' +'+tk.v.toFixed(2),FW/2+(k-(cn-1)/2)*118,MID-232+row*24,11,tk.col,PIX)});
   const ft=v=>v>=10?String(Math.round(v)):v.toFixed(1); // T の表記（1.7 のように小数1桁まで）
-  if(t>.05){const chain=fmtN(s.cEff)+' × '+ft(s.T); // C・T とは書かず数字だけを大きく（×系パークは C に掛けたあとの値で出す）
-    let sz=(26+R*30)*(1+Math.max(0,.28-(t-.05))*.8);if(chain.length*sz*.82>540)sz=540/(chain.length*.82); // 長いときは画面に収まるまで縮める
-    g.globalAlpha=Math.min(1,(t-.05)*6);ptext(chain,FW/2,MID-124,Math.round(sz),'#ffffff',PIX);g.globalAlpha=1}
-  if(t>.35){const p=Math.min(1,(t-.35)*5),sz=Math.round((32+R*46)*(1+Math.max(0,.35-(t-.35))*1.4));
-    g.globalAlpha=p;ptext('＝ '+fmtN(s.total),FW/2,MID-34,sz,ratio>=.5?(blink(8)?'#ffffff':col):col,PIX);g.globalAlpha=1;
-    if(s.min)ptext('MIN',FW/2+170,MID-34,12,'#ff8888',PIX);
-    if(s.kill&&t>.8)ptext('K.O.',FW/2,MID+34,40,blink(6)?'#ffffff':'#ff0055',PIX)}}
+  if(t>.05){const cs=fmtN(s.cEff),ts=ft(s.T),pulse=1+Math.max(0,.3-(t-.05))*.9; // C と T を別々に、大きく（×系パークは C に掛けたあとの値）
+    let sz=(40+R*34)*pulse;const lim=252;sz=Math.min(sz,lim/(Math.max(cs.length,ts.length)*.82));
+    g.globalAlpha=Math.min(1,(t-.05)*6);
+    ptext('C',FW/2-26-Math.min(lim,cs.length*sz*.82)/2,MID-130-sz*.72,16,col,PIX);ptext('T',FW/2+26+Math.min(lim,ts.length*sz*.82)/2,MID-130-sz*.72,16,'#9fd0ff',PIX);
+    ptext(cs,FW/2-26,MID-130,Math.round(sz),col,PIX,'right');ptext('×',FW/2,MID-130,Math.round(sz*.55),'#ffffff',PIX);ptext(ts,FW/2+26,MID-130,Math.round(sz),'#9fd0ff',PIX,'left');g.globalAlpha=1}
+  if(t>.35){const p=Math.min(1,(t-.35)*5),sz=Math.round((38+R*40)*(1+Math.max(0,.35-(t-.35))*1.4));
+    g.globalAlpha=p;ptext('＝ '+fmtN(s.total),FW/2,MID-30,sz,ratio>=.5?(blink(8)?'#ffffff':col):col,PIX);g.globalAlpha=1;
+    if(s.min)ptext('MIN',FW/2+190,MID-30,14,'#ff8888',PIX);
+    if(s.kill&&t>.8)ptext('K.O.',FW/2,MID+44,44,blink(6)?'#ffffff':'#ff0055',PIX)}}
 /* バトルの結果：どのショットで何点与えたか（C・T・計算で発動したパーク） */
 const SHOTN={w:'弱打',m:'打撃',s:'強打',f:'速打',smash:'SMASH',parry:'PARRY',sup:'SUPER',boost:'加速床',jump:'ジャンプ台',bump:'バンパー',expl:'4秒爆発',chip:'侵食',hahen:'破片'};
-function drawResult(w){const all=RUN.shots,tot=all.reduce((a,x)=>a+x.dmg,0),MAXR=8,RH=80;
+const CNTN=[['wall','WALL'],['parry','PARRY'],['smash','SMASH'],['stun','STUN'],['item','ITEM']];
+function drawResult(w){const all=RUN.shots,tot=all.reduce((a,x)=>a+x.dmg,0),MAXR=8,RH=84;
   const rows=all.length>MAXR?all.slice().sort((a,b)=>b.dmg-a.dmg).slice(0,MAXR):all;
-  ptext(w?(BOSS.on?'NULL DEFEATED!':'STAGE CLEAR!'):'GAME OVER',FW/2,FY0+52,w?30:36,w?YEL:'#ff0055');
-  ptext('TOTAL '+fmtN(tot)+'   SHOTS '+all.length+'   HP '+fmtN(RUN.hpMax),FW/2,FY0+96,14,'#ffffff',PIX);
-  if(!all.length){ptext('ダメージなし',FW/2,FY0+190,20,'#888',DOT)}
-  else{const y0=FY0+128;ptext('SHOT',40,y0,10,'#777',PIX,'left');ptext('C',262,y0,10,'#777',PIX,'right');ptext('T',330,y0,10,'#777',PIX,'right');ptext('DAMAGE',560,y0,10,'#777',PIX,'right');
+  ptext(w?(BOSS.on?'NULL DEFEATED!':'STAGE CLEAR!'):'GAME OVER',FW/2,FY0+52,w?34:40,w?YEL:'#ff0055');
+  ptext('TOTAL '+fmtN(tot),FW/2,FY0+104,24,'#ffffff',PIX);ptext('SHOTS '+all.length+'   HP '+fmtN(RUN.hpMax),FW/2,FY0+138,15,'#bbbbbb',PIX);
+  if(RUN.mst)ptext(CNTN.map(([k,n])=>n+' '+RUN.mst[k]).join('  '),FW/2,FY0+168,13,'#9fd0ff',PIX);
+  if(!all.length){ptext('ダメージなし',FW/2,FY0+290,26,'#888',DOT)}
+  else{const y0=FY0+206;ptext('SHOT',40,y0,13,'#888',PIX,'left');ptext('C',290,y0,15,'#ffffff',PIX,'right');ptext('T',402,y0,15,'#9fd0ff',PIX,'right');ptext('DAMAGE',562,y0,13,'#888',PIX,'right');
     rows.forEach((x,k)=>{const y=y0+24+k*RH;g.fillStyle='#16161e';g.fillRect(30,y-8,540,RH-6)
-      const tc=tierHex(x.tier||0);ptext(SHOTN[x.kind]||x.kind,40,y+14,17,tc,DOT,'left');
-      ptext(fmtN(x.cEff),262,y+14,15,x.mm!==1?'#e0b0ff':'#ffffff',PIX,'right');ptext(x.T.toFixed(2),330,y+14,15,'#9fd0ff',PIX,'right');
-      ptext(fmtN(x.dmg),560,y+14,19,x.kill?(blink(6)?'#ffffff':'#ff0055'):tc,PIX,'right');
-      let cx=40;for(const tk of x.tricks){const t2=tk.n+'+'+tk.v.toFixed(2).replace(/^0/,'');if(cx+t2.length*9>350)break;ptext(t2,cx,y+40,9,tk.col,PIX,'left');cx+=t2.length*9+10} // トリック（T の中身）
-      if(x.mm!==1)ptext('C '+fmtN(x.c)+' ×'+(x.mm<10?x.mm.toFixed(2):fmtN(x.mm))+'（'+x.mnote.map(m=>m.n).join('・')+'）',40,y+62,12,'#c9a0ff',DOT,'left'); // ×系パークは C を N 倍した形で
-      x.perks.slice(0,7).forEach((k2,j)=>passIcon(k2,372+j*26,y+36,22,false,RUN.lv[k2]||1)); // 計算で発動したパーク
+      const tc=tierHex(x.tier||0);ptext(SHOTN[x.kind]||x.kind,40,y+16,22,tc,DOT,'left');
+      ptext(fmtN(x.cEff),290,y+16,22,x.mm!==1?'#e0b0ff':'#ffffff',PIX,'right');ptext(x.T.toFixed(2),402,y+16,22,'#9fd0ff',PIX,'right');
+      ptext(fmtN(x.dmg),562,y+16,26,x.kill?(blink(6)?'#ffffff':'#ff0055'):tc,PIX,'right');
+      let cx=40;for(const tk of x.tricks){const t2=tk.n+'+'+tk.v.toFixed(2).replace(/^0/,'');if(cx+t2.length*11>560)break;ptext(t2,cx,y+42,11,tk.col,PIX,'left');cx+=t2.length*11+12} // トリック（T の中身）
+      if(x.mm!==1)ptext('C '+fmtN(x.c)+' ×'+(x.mm<10?x.mm.toFixed(2):fmtN(x.mm))+'（'+x.mnote.map(m=>m.n).join('・')+'）',40,y+64,14,'#c9a0ff',DOT,'left'); // ×系パークは C を N 倍した形で
+      x.perks.slice(0,6).forEach((k2,j)=>passIcon(k2,548-j*28,y+62,24,false,RUN.lv[k2]||1)); // 計算で発動したパーク
     });
-    if(all.length>MAXR)ptext('ほか '+(all.length-MAXR)+' 本（上位'+MAXR+'本を表示）',FW/2,y0+24+MAXR*RH+12,13,'#888',DOT)}}
+    if(all.length>MAXR)ptext('ほか '+(all.length-MAXR)+' 本（上位'+MAXR+'本を表示）',FW/2,y0+24+MAXR*RH+14,15,'#888',DOT)}}
+/* ---- ラン終了：記録（コピーして貼れるレポート）と L ごとの最大火力 ---- */
+function loopStats(){const out=[];for(const m of RUN.log){const L=m.loop,o=out[L]=out[L]||{L,max:0,maxKind:'',hpZ:0,hpE:0,maxZ:0,maxE:0,m:0};o.m++;
+    for(const x of m.shots){if(x.dmg>o.max){o.max=x.dmg;o.maxKind=SHOTN[x.kind]||x.kind}if(m.kind==='zako')o.maxZ=Math.max(o.maxZ,x.dmg);else o.maxE=Math.max(o.maxE,x.dmg)}
+    if(m.kind==='zako')o.hpZ=m.hpMax;else if(m.kind==='elite')o.hpE=m.hpMax}
+  return out.filter(Boolean)}
+function runTotals(){const t={wall:0,parry:0,smash:0,stun:0,item:0,goals:0,lost:0,shots:0,dmg:0,max:0};for(const m of RUN.log){for(const k of ['wall','parry','smash','stun','item','goals','lost'])t[k]+=m.cnt[k]||0;for(const x of m.shots){t.shots++;t.dmg+=x.dmg;t.max=Math.max(t.max,x.dmg)}}return t}
+const num=v=>v>=1000?Math.round(v)+'('+fmtN(v)+')':Math.round(v*10)/10;
+function runReport(){const L=[],T=runTotals(),ls=loopStats();
+  L.push('[ROGUE RUN v'+VER+'] '+(RUN.res==='win'?'CLEAR':'GAME OVER')+'  LOOP '+(RUN.loop||0)+'  WIN '+RUN.wins+'  試合 '+RUN.log.length+'  START '+(RUN.startPerk?PASS[RUN.startPerk].n:'-'));
+  L.push('合計: 与ダメージ '+num(T.dmg)+' / 最大 '+num(T.max)+' / ショット '+T.shots+' / 自ゴール '+T.goals+' / 被ゴール '+T.lost+' / 壁 '+T.wall+' / パリィ '+T.parry+' / スマッシュ '+T.smash+' / スタン '+T.stun+' / アイテム '+T.item);
+  L.push('最終パーク: '+RUN.pass.map(k=>PASS[k].n+(PASS[k].st?'Lv'+(RUN.lv[k]||1):'')).join('・'));
+  L.push('');L.push('## L ごとの最大火力（L, ザコ最大, 強敵最大, 最大(ショット), ザコHP, 強敵HP, 最大÷強敵HP）');
+  for(const o of ls)L.push('L'+o.L+', '+num(o.maxZ)+', '+num(o.maxE)+', '+num(o.max)+'('+o.maxKind+'), '+(o.hpZ||'-')+', '+(o.hpE||'-')+', '+(o.hpE?(o.max/o.hpE).toFixed(2):'-'));
+  L.push('');L.push('## 試合ごと');let prev='';
+  for(const m of RUN.log){const c=m.cnt,tot=m.shots.reduce((a,x)=>a+x.dmg,0);
+    L.push('#'+m.no+' L'+m.loop+' '+{zako:'ザコ',elite:'強敵',boss:'NULL'}[m.kind]+' '+m.enemy+' d'+m.d+' PWR'+m.pow+' HP '+m.hpMax+' → '+(m.win?'勝':'負')+'  与ダメ '+num(tot)+' / ライフ '+m.life);
+    L.push('  壁'+c.wall+' パリィ'+c.parry+' スマッシュ'+c.smash+' スタン'+c.stun+' アイテム'+c.item+' 自ゴール'+c.goals+' 被ゴール'+c.lost+' 最大ラリー'+c.rallyMax);
+    if(m.perks!==prev){L.push('  パーク: '+m.perks);prev=m.perks}
+    for(const x of m.shots.slice().sort((a,b)=>b.dmg-a.dmg).slice(0,6))L.push('  - '+(SHOTN[x.kind]||x.kind)+' C'+num(x.c)+' ×T'+x.T.toFixed(2)+' ＝ '+num(x.dmg)+(x.kill?' K.O.':'')+'  (ラリー'+x.rally+(x.tricks.length?' '+x.tricks.join(' '):'')+(x.perks.length?' | '+x.perks.map(k=>PASS[k]?PASS[k].n:k).join('・'):'')+')');
+    if(m.shots.length>6)L.push('  （ほか '+(m.shots.length-6)+' 本）')}
+  return L.join('\n')}
+function copyText(t,done){const fb=()=>{try{const a=document.createElement('textarea');a.value=t;a.style.cssText='position:fixed;left:0;top:0;opacity:0';document.body.appendChild(a);a.focus();a.select();const ok=document.execCommand('copy');a.remove();done(ok)}catch(e){done(false)}};
+  try{navigator.clipboard.writeText(t).then(()=>done(true),fb)}catch(e){fb()}}
+function showReportBox(){const t=runReport(),d=document.createElement('div');d.style.cssText='position:fixed;inset:0;z-index:99;background:#000d;display:flex;flex-direction:column;padding:12px';
+  d.innerHTML='<textarea readonly style="flex:1;font:13px monospace;background:#111;color:#fff"></textarea><button style="font:20px sans-serif;padding:14px;margin-top:8px">閉じる</button>';d.firstChild.value=t;d.lastChild.onclick=()=>d.remove();document.body.appendChild(d);d.firstChild.focus();d.firstChild.select()}
+const END_COPY={x:36,y:0,w:250,h:70},END_TTL={x:314,y:0,w:250,h:70};
+function drawEnd(w){const T=runTotals(),ls=loopStats(),Y=FY0;END_COPY.y=END_TTL.y=Y+900;
+  ptext(w?'ALL CLEAR!':'GAME OVER',FW/2,Y+46,40,w?YEL:'#ff0055');
+  ptext('LOOP '+(RUN.loop||0)+'   WIN '+RUN.wins+'   MATCH '+RUN.log.length,FW/2,Y+92,22,'#fff');
+  RUN.pass.slice(0,20).forEach((k,j)=>passIcon(k,FW/2+((j%10)-(Math.min(RUN.pass.length,10)-1)/2)*54,Y+142+Math.floor(j/10)*54,42,false,RUN.lv[k]||1));
+  // グラフ：L ごとの最大火力（棒）と、その周の強敵の HP（赤い線）。縦は対数
+  const cx0=70,cx1=560,cy0=Y+290,cy1=Y+560;ptext('MAX DAMAGE / LOOP',FW/2,Y+262,17,'#ffffff');
+  g.fillStyle='#10101a';g.fillRect(cx0-40,cy0-8,cx1-cx0+48,cy1-cy0+46);
+  if(ls.length){let hi=1,lo=1e9;for(const o of ls){hi=Math.max(hi,o.max,o.hpE||0);if(o.max>0)lo=Math.min(lo,o.max);if(o.hpE)lo=Math.min(lo,o.hpE)}
+    const lh=Math.log10(hi*1.4),ll=Math.max(0,Math.floor(Math.log10(Math.max(1,lo))-.3)),yv=v=>cy1-(Math.max(0,Math.log10(Math.max(1,v))-ll)/Math.max(.5,lh-ll))*(cy1-cy0-20);
+    for(let e=Math.ceil(ll);e<=Math.floor(lh);e++){const y=yv(Math.pow(10,e));g.fillStyle='#2a2a3a';g.fillRect(cx0-4,y,cx1-cx0+8,2);ptext(fmtN(Math.pow(10,e)),cx0-8,y,11,'#777',PIX,'right')}
+    const n=ls.length,bw=Math.min(54,(cx1-cx0)/n*.62),st=(cx1-cx0)/n;
+    ls.forEach((o,k)=>{const x=cx0+st*(k+.5),y=yv(o.max);g.fillStyle='#000';g.fillRect(x-bw/2-3,y-3,bw+6,cy1-y+6);g.fillStyle='#3a9bff';g.fillRect(x-bw/2,y,bw,cy1-y);
+      ptext(fmtN(o.max),x,y-13,n>8?10:13,'#fff',PIX);ptext('L'+o.L,x,cy1+20,n>8?11:14,'#ccc',PIX)});
+    g.strokeStyle='#ff4466';g.lineWidth=4;g.beginPath();let st0=false;ls.forEach((o,k)=>{if(!o.hpE)return;const x=cx0+st*(k+.5),y=yv(o.hpE);if(!st0){g.moveTo(x,y);st0=true}else g.lineTo(x,y)});g.stroke();
+    ls.forEach((o,k)=>{if(!o.hpE)return;const x=cx0+st*(k+.5),y=yv(o.hpE);g.fillStyle='#000';g.fillRect(x-8,y-8,16,16);g.fillStyle='#ff4466';g.fillRect(x-5,y-5,10,10)});
+    ptext('■ 最大火力',cx0+10,cy0+6,12,'#3a9bff',DOT,'left');ptext('■ 強敵 HP',cx0+120,cy0+6,12,'#ff4466',DOT,'left')}
+  else ptext('ショットなし',FW/2,cy0+110,22,'#888',DOT);
+  const L1=22;let y=Y+620;ptext('最大ダメージ '+fmtN(T.max)+'   与ダメージ合計 '+fmtN(T.dmg),FW/2,y,L1,'#ffee88',PIX);
+  y+=44;ptext('WALL '+T.wall+'  PARRY '+T.parry+'  SMASH '+T.smash,FW/2,y,19,'#9fd0ff',PIX);
+  y+=38;ptext('STUN '+T.stun+'  ITEM '+T.item+'  GOAL '+T.goals+'/'+T.lost,FW/2,y,19,'#9fd0ff',PIX);
+  y+=44;ptext('SHOTS '+T.shots,FW/2,y,16,'#999',PIX);
+  const bt=(b,t,c)=>{pbox(b.x,b.y,b.w,b.h,c);ptext(t,b.x+b.w/2,b.y+b.h/2+2,20,'#fff',DOT)};
+  bt(END_COPY,RUN.copied===1?'コピーした！':RUN.copied===2?'長押しでコピー':'結果をコピー','#3a9bff');bt(END_TTL,'タイトルへ','#888');
+  ptext('コピーして貼ると、試合ごとの内訳を分析できる',FW/2,Y+984,13,'#888',DOT)}
 /* 敵の名前・HP・強さ（上の帯。画面の上から見て正しい向き） */
 function drawTop(){if(!RUN.on||!(MATCH_ST()||state==='rg_res'))return;const boss=BOSS.on,e=RUN.enemy,st=STAGES[RUN.stage];
   RUN.hpShow+=(RUN.hp-RUN.hpShow)*.12;if(Math.abs(RUN.hpShow-RUN.hp)<.5)RUN.hpShow=RUN.hp;
@@ -668,10 +731,7 @@ function overlay(){
       if(canSkip()){const b=SK_BTN;pbox(b.x,b.y,b.w,b.h,'#44dd77');ptext('スキップ',b.x+b.w/2,b.y+22,16,'#fff',DOT);ptext('ライフ +3',b.x+b.w/2,b.y+44,12,'#9fffbf',DOT)}
       for(let k=0;k<SC.life.max;k++)heart(FW/2-(SC.life.max-1)*13+k*26,MID+262,k<RUN.life,COL[0])})}
   else if(state==='rg_list')drawList();
-  else if(state==='rg_end'){dim(.82);const w=RUN.res==='win';frame(0,()=>{ptext(w?'ALL CLEAR!':'GAME OVER',FW/2,MID-200,36,w?YEL:'#ff0055');
-      ptext(RUN.loop?'LOOP '+RUN.loop+'   WIN '+RUN.wins:'STAGE '+RUN.reached+'/3',FW/2,MID-130,20,'#fff');
-      ptext('PERKS '+RUN.pass.length,FW/2,MID-80,14,'#999');const cols=7;RUN.pass.slice(0,21).forEach((k,j)=>passIcon(k,FW/2+((j%cols)-(Math.min(RUN.pass.length,cols)-1)/2)*60,MID-30+Math.floor(j/cols)*60,48,false,RUN.lv[k]||1));
-      if(RUN.t>1)ptext('タップでタイトルへ',FW/2,MID+190,20,'#fff',DOT)})}
+  else if(state==='rg_end'){dim(.92);frame(0,()=>drawEnd(RUN.res==='win'))}
   drawPuckRing();drawScore();drawPops();
 }
 function dim(a){g.fillStyle='rgba(0,0,0,'+a+')';g.fillRect(-40,FY0,FW+80,FL)}
@@ -705,7 +765,7 @@ function ensureRun(){if(!RUN.on){RUN.on=true;RUN.pass=RUN.pass||[];RUN.reached=0
 function goStage(s){ensureRun();RUN.stage=s;pickEnemy();startMatch()}
 function build(){PN.innerHTML='';REF=[];CUR=PN;
   {const w=wrap();btn(w,'すべて開く',()=>{for(const d of PN.querySelectorAll('details'))d.open=true});btn(w,'すべて閉じる',()=>{for(const d of PN.querySelectorAll('details'))d.open=false})}
-  h('進行',1);{const w=wrap();btn(w,'ザコ戦',()=>goStage(0));btn(w,'強敵戦',()=>goStage(1));btn(w,'ボス戦',()=>goStage(2));btn(w,'新しいラン',()=>newRun());btn(w,'タイトル',()=>toTitle())}
+  h('進行',1);{const w=wrap();btn(w,'ザコ戦',()=>goStage(0));btn(w,'強敵戦',()=>goStage(1));btn(w,'ボス戦',()=>goStage(2));btn(w,'新しいラン',()=>newRun());btn(w,'ラン結果の画面',()=>{ensureRun();RUN.res='lose';RUN.t=2;RUN.copied=0;state='rg_end'});btn(w,'タイトル',()=>toTitle())}
   {const w=wrap();btn(w,'いま勝ち',()=>{if(state!=='play')return;RUN.hp=1;if(!(CS.c>0))applyC(SC.c.m,'m');goal(0)});btn(w,'いま負け',()=>{if(state!=='play')return;RUN.life=1;goal(1)})}
   {const w=wrap();const sbPick=m=>{ensureRun();if(state==='rg_pick')return;RUN.sbBack=state;RUN.rerolled=false;makeCards(m);state='rg_pick';RUN.t=1};btn(w,'報酬を引く',()=>sbPick('normal'));btn(w,'ボス後の報酬を引く',()=>sbPick('boss'));btn(w,'Lv UP 報酬を引く',()=>sbPick('mini'));btn(w,'スタートの選択',()=>sbPick('start'))}
   {const w=wrap();btn(w,'エンドレスへ',()=>{ensureRun();RUN.loop=Math.max(1,RUN.loop);RUN.stage=0;pickEnemy();toIntro()});btn(w,'パーク一覧',()=>openList('run'));btn(w,'パーク図鑑',()=>openList('all'))}
