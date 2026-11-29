@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-title" content="AIR HOCKEY">
 <meta name="theme-color" content="#000000">
 <title>アイテムエアホッケー</title>
-<meta name="version" content="1.83">
+<meta name="version" content="1.84">
 <link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Press+Start+2P&display=swap" rel="stylesheet">
 <style>
 /* VOICE: 80年代ゲームセンターの筐体。ピコピコ、チカチカ
@@ -38,7 +38,7 @@ canvas{position:fixed;left:0;top:0;width:100%;height:100%;display:block} /* 実�
 <script>
 {
 const ui=document.getElementById('ui'),g=ui.getContext('2d'),glc=document.getElementById('gl');
-const VER='1.83'; // バージョン（更新のたびに上げる。タイトル画面の右下に表示）
+const VER='1.84'; // バージョン（更新のたびに上げる。タイトル画面の右下に表示）
 /* 新しい版の確認：起動時とアプリに戻ったときに、キャッシュを使わずに公開中のページの版を読み、新しければタイトル画面で読み込み直す（別のURLにして古いキャッシュを避ける） */
 function verCheck(){try{fetch(location.pathname+'?vc='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/<meta name="version" content="([0-9.]+)">/);
   if(!m||+m[1]<=+VER)return;const go=()=>{const q=new URLSearchParams(location.search);if(q.get('v')===m[1])return;q.set('v',m[1]);location.replace(location.pathname+'?'+q)};
@@ -475,13 +475,13 @@ let SUP={aim:-1,t:0,dx:0,dy:-1};
 function superOn(i,slot){const p=P[i];if(p.items[slot]!=='super')return;
   if(p.pw){flashSlot(p,'#666',.3,slot);beep(150,.1,'square',.06);return} // もう強化中
   p.items.splice(slot,1);p.pw=true;addFx('wave',p.x,p.y,110,'',AURA);sfx('pwr')}
-function superTrigger(i){SUP.aim=i;SUP.t=SUP_AIM;SUP.dx=0;SUP.dy=fwd(i);puck.vx=puck.vy=0;puck.sup=-1;
+function superTrigger(i){if(gFwd('super',[i]))return;SUP.aim=i;SUP.t=SUP_AIM;SUP.dx=0;SUP.dy=fwd(i);puck.vx=puck.vy=0;puck.sup=-1;
   addFx('wave',puck.x,puck.y,130,'',AURA);juice(8,0,.6,.15,AURA);sfx('charge')}
 function superAimDir(i){const p=P[i];if(p.ptr==null||p.fx==null)return null;const dx=puck.x-p.fx,dy=puck.y-p.fy,d=Math.hypot(dx,dy);return d<20?null:{dx:dx/d,dy:dy/d}} // 指からパックへの向き＝引っ張りの逆
 function superFire(){const i=SUP.aim;if(i<0)return;puck.lastTouch=i;const a=superAimDir(i)||{dx:SUP.dx,dy:SUP.dy};SUP.aim=-1;P[i].pw=false;
   puck.vx=a.dx*SUP_SP;puck.vy=a.dy*SUP_SP;puck.boostT=1.125;puck.sup=i;puck.supT=2.5;puck.land=0;
   addFx('speed',puck.x,puck.y,1);addFx('impact',puck.x,puck.y,90,'',AURA);juice(14,.06,.9,.25,AURA);sfx('sfire',puck.x)}
-function stunP(i){const p=P[i];p.stun=STUN;addFx('impact',p.x,p.y,80,'',AURA);addFx('wave',p.x,p.y,100,'',AURA);juice(10,.05,.6,.2,AURA);sfx('stun',p.x)}
+function stunP(i){const p=P[i];if(gFwd('stun',[i])){p.stun=STUN;return}p.stun=STUN;addFx('impact',p.x,p.y,80,'',AURA);addFx('wave',p.x,p.y,100,'',AURA);juice(10,.05,.6,.2,AURA);sfx('stun',p.x)}
 function superClear(){for(const p of P){p.pw=false;p.stun=0}SUP.aim=-1;puck.sup=-1;PAR.who=-1;puck.par=-1}
 /* ================= パリィ =================
    パックがマレットに当たる直前 0.1 秒以内に指を離していたら成立。0.5 秒時間が止まり、その間に素早くスワイプした方向へ弾く。
@@ -503,6 +503,7 @@ function parryEarly(p){if(state!=='play'||p.pw||p.stun>0||p.ptr!=null||!p.relT||
   const age=(hnow()-p.relT)/1000,w=PARC.w*(p.parK||1)+(p.relRemote?.03:0);return age>w&&age<=w+EARLY_W}
 function earlyCue(p){p.relT=0;addFx('early',p.x,p.y,1,'','#b8b8c8');sfx('early',p.x)}
 function parryStart(i,nx,ny){
+  if(gFwd('parry',[i,nx,ny]))return;
   const sp0=Math.hypot(puck.vx,puck.vy),vn=puck.vx*nx+puck.vy*ny;let rx=puck.vx-2*vn*nx,ry=puck.vy-2*vn*ny,rl=Math.hypot(rx,ry); // 普通に跳ね返った向き（スワイプしなかったとき用）
   if(rl<1){rx=nx;ry=ny;rl=1}
   if(BOSS.on&&i===0)BOSS.parries++;
@@ -514,7 +515,7 @@ function parryFire(dx,dy){const i=PAR.who;if(i<0)return;if(BOSS.on&&i===0)BOSS.d
   puck.lastTouch=i;const l=Math.hypot(dx,dy)||1;PAR.who=-1;
   puck.vx=dx/l*PAR.sp*PAR_A0;puck.vy=dy/l*PAR.sp*PAR_A0;puck.paV=PAR.sp;puck.paT=puck.paT0=PAR_AT;puck.boostT=1.125;puck.par=i;puck.parT=2;puck.land=0;
   {const f=addFx('speed',puck.x,puck.y,1);if(f){f.nx=dx/l;f.ny=dy/l}}addFx('impact',puck.x,puck.y,90,'',COL[i]);juice(14,.05,.9,.2,COL[i]);sfx('pfire',puck.x)}
-function serve(side){live=false;puck.boom=false;puck.paT=0;puck.sup=-1;puck.par=-1;puck.lastTouch=-1;PAR.who=-1;puck.hold=0;puck.side=side;puck.x=FW/2;puck.y=side===0?MID+170:MID-170;puck.vx=puck.vy=0;puck.air=0;puck.trail=[]}
+function serve(side){hostRevoke();live=false;puck.boom=false;puck.paT=0;puck.sup=-1;puck.par=-1;puck.lastTouch=-1;PAR.who=-1;puck.hold=0;puck.side=side;puck.x=FW/2;puck.y=side===0?MID+170:MID-170;puck.vx=puck.vy=0;puck.air=0;puck.trail=[]}
 function start(m,l){
   if(m)mode=m;if(l!=null)lvl=l;
   placed.forEach(drop);P=[mk(0),mk(1)];SUP.aim=-1;arm[0]=arm[1]=null;cpu={t:0,tx:FW/2,ty:FY0+85,cd:3,strike:0,stuck:0,bank:0,vx:0,vy:0};
@@ -522,6 +523,7 @@ function start(m,l){
   seq([523,659,784,1047,0,784,1047],.08);
 }
 function goal(scorer){
+  if(gFwd('goal',[scorer]))return;hostRevoke();
   const parGoal=puck.par===0; // パリィで返した球のゴール（ボス戦は2ダメージ）
   superClear(); // 点が入ったら強化・スタン・構えを解除
   P[scorer].score++;lastScorer=scorer;goalT=2.2;state='goal';flash=0;juice(30,.15,1.5,1,COL[scorer]);railFlash=2;sfx('goal',scorer);
@@ -533,6 +535,7 @@ function goal(scorer){
 }
 function spawnBox(p){const b=p.box;b.on=true;b.spin=0;b.x=rnd(80,FW-80);const y=rnd(MID+100,FY1-230);b.y=p.i===0?y:TL-y;sfx('spawn',b.x);addFx('spawn',b.x,b.y,1,'',COL[p.i])}
 function give(p){
+  if(gFwd('give',[p.i])){p.box.on=false;return}
   const b=p.box;b.on=false;b.cd=10*(p.boxK||1);addFx('wave',b.x,b.y,90,'',COL[p.i]);
   if(p.items.length>=SLOTS){flashSlot(p,'#ff0055',.7);seq([300,200],.08);return}
   const k=pickItem(p);p.items.push(k);setTimeout(()=>flashSlot(p,YEL,.5,p.items.indexOf(k)),480);
@@ -760,19 +763,47 @@ const TURN_STATIC=[
 const PEER_CONFIG={debug:1,config:{iceServers:[{urls:'stun:stun.l.google.com:19302'}].concat(TURN_STATIC)}}; // TURN_CFG を設定した場合は、取得した分を後から足す
 if(RELAY_ONLY)PEER_CONFIG.config.iceTransportPolicy='relay';
 try{const q=new URLSearchParams(location.search).get('ps');if(q){const [h,pt]=q.split(':');Object.assign(PEER_CONFIG,{host:h,port:+pt||9000,path:'/',secure:false})}}catch(e){} // 開発用：?ps=localhost:9000 で自前のPeerServer
-const PV=7,PREFIX='aihockey-',DMIN=25,DMAX=120,SNAP_MS=15,TIMEOUT=3000;
+const PV=8,PREFIX='aihockey-',DMIN=25,DMAX=120,SNAP_MS=15,TIMEOUT=3000;
 let viewFlip=false,noFwd=false,rctx=false;
-const NET={turn:0,path:'',role:null,peer:null,ev:null,st:null,gp:null,open:false,code:'',fxq:[],evq:[],snaps:[],applied:null,off:null,lastRx:0,lastSnap:0,lastPing:0,rtt:-1,ptrs:new Map(),myPtr:null,dly:60,jit:10,gap:17,lastHt:0,seq:0,rseq:new Map(),disc:0,cto:0};
+const NET={ycd:0,adv:false,gjump:null,pown:0,pg:0,gg:0,gpk:null,gseq:0,gq:0,turn:0,path:'',role:null,peer:null,ev:null,st:null,gp:null,open:false,code:'',fxq:[],evq:[],snaps:[],applied:null,off:null,lastRx:0,lastSnap:0,lastPing:0,rtt:-1,ptrs:new Map(),myPtr:null,dly:60,jit:10,gap:17,lastHt:0,seq:0,rseq:new Map(),disc:0,cto:0};
 const LOB={sub:'menu',input:'',err:0,busy:false};
 const hnow=()=>performance.now();
-const relayOn=()=>NET.role==='host'&&mode==='online'&&NET.open&&!noFwd;
+const relayOn=()=>(NET.role==='host'&&mode==='online'&&NET.open&&!noFwd)||(NET.gsim&&NET.role==='guest'); // ゲストはパックを計算している間だけ、自分の出したエフェクト・音をホストへ送る
+/* ---- パックの権威（v1.84〜）：パックがある側の端末がパックの物理を計算する ----
+   NET.pown＝いまパックを計算している側（0＝ホスト／1＝ゲスト）、NET.pg＝権利の番号（ホストが決める。古い番号のメッセージは捨てる）。
+   中央線をパックの半径ぶん越えたら、計算している側が相手へ渡す。得点・アイテム・箱・パリィ・スーパー・スタンなどルールの決定はホストのまま
+   （ゲストの計算中に起きたら、ゲストはホストへ頼んで計算をやめる＝ホストが引き取る） */
+const PKF=['x','y','vx','vy','air','airT','land','boostT','paT','paT0','paV','lastTouch','sup','supT','par','parT','inMud','muddy'];
+const pkFull=()=>PKF.map(k=>{const v=puck[k];return typeof v==='boolean'?(v?1:0):v==null?0:Math.round(v*1000)/1000});
+function setPk(a){PKF.forEach((k,i)=>{puck[k]=k==='inMud'?!!a[i]:a[i]})}
+const OWN_H=10; // 受け渡しのしきい値（中央線をこれだけ越えたら渡す。行き来しすぎない幅）
+/* 表示のずれ：受け渡し・通信の補正でパックの位置が飛んだら、その差を PD に入れて画面上はなめらかに戻す（物理の位置は変えない） */
+const PD={x:0,y:0},PD_T=.11,PD_MAX=520;
+function pdTau(){ // 自分が計算しているパックが自分のマレットの近くにある間は、見た目と当たりをすぐ一致させる（打つ・パリィの見極めのため）
+  const me=NET.role==='host'?0:1,mine=NET.role==='host'?NET.pown===0:!!NET.gg;if(!mine||!P[me])return PD_T;
+  return Math.hypot(puck.x-P[me].x,puck.y-P[me].y)<220?.04:PD_T}
+function pdJump(ox,oy){if(mode!=='online')return;const dx=ox-puck.x,dy=oy-puck.y;if(Math.hypot(dx,dy)>PD_MAX*2)return; // あまりに大きいずれ（通信が途切れた等）は補わない
+  PD.x+=dx;PD.y+=dy;const l=Math.hypot(PD.x,PD.y);if(l>PD_MAX){PD.x*=PD_MAX/l;PD.y*=PD_MAX/l}}
+/* マレットとの当たりは、そのマレットの持ち主の端末が計算する（パリィの判定もパリィする側）。
+   計算中の側から見て相手のマレットに当たったら、その瞬間に相手へ計算を渡す（受け取った直後の 0.15秒は渡し返さない） */
+function netYield(i){if(mode!=='online'||!NET.role||NET.adv||hnow()<NET.ycd)return false;
+  if(NET.role==='host'&&i===1&&NET.pown===0&&state==='play'){NET.pown=1;NET.pg++;NET.gq=0;NET.gpk={pk:pkFull(),rx:hnow()+Math.max(0,NET.rtt)/2};NET.gpkL=NET.gpk;NET.gpkT=hnow();send({t:'own',o:1,g:NET.pg,pk:pkFull()});return true}
+  if(NET.role==='guest'&&i===0&&NET.gsim&&NET.gg){send({t:'own',o:0,g:NET.gg,pk:pkFull()});NET.gg=0;NET.gjump={x:puck.x,y:puck.y};NET.praw=null;NET.gw=null;if(NET.perr){NET.perr.x=NET.perr.y=0};return true}
+  return false}
+function staticMs(){return P.map(p=>({i:p.i,ox:p.x,oy:p.y,nx:p.x,ny:p.y,x:p.x,y:p.y,vx:p.vx||0,vy:p.vy||0}))} // マレットは今の位置と速さのまま
+function advancePk(t){const n=Math.ceil(t/.008),ms=staticMs();NET.adv=true;try{for(let k=0;k<n&&state==='play';k++)sub(t/n,ms)}finally{NET.adv=false}} // 受け取ったパックを、届くまでの時間だけ進める（マレットは今の位置）
+/* ゲストの計算中にルールが動く呼び出し：ホストへ頼む（true を返したら呼び出し元は何もしない） */
+function gFwd(k,a){if(!(NET.gsim&&NET.role==='guest'))return false;send({t:'q',k,a,g:NET.gg,pk:pkFull()});
+  if(k!=='give'&&k!=='brk'&&k!=='stun'){if(k==='goal')NET.gfz=NET.gg;NET.gg=0;NET.gsim=false;NET.gjump={x:puck.x,y:puck.y};NET.praw=null;NET.gw=null;if(NET.perr){NET.perr.x=NET.perr.y=0};puck.vx=puck.vy=0} // 得点・パリィ・スーパー：ここからはホストが計算する
+  return true}
 function relay(m){if(relayOn())NET.fxq.push({m})}
+function flushEv(){if(!NET.fxq.length)return;const now=hnow(),l=NET.fxq.map(r=>{const m=r.m.slice();if(m[0]==='f'){const o=r.o||{},x={};for(const k of ['nx','ny','ang','tx','ty','who'])if(o[k]!=null)x[k]=o[k];m.push(x)}return [now,...m]});NET.fxq=[];send({t:'ev',l})}
 const ck=c=>c===COL[0]?'@0':c===COL[1]?'@1':c; // 陣地色は各端末のテーマ色で再生する
 const uk=c=>c==='@0'?COL[0]:c==='@1'?COL[1]:c;
 const guestOn=()=>NET.role==='guest'&&mode==='online'&&(state==='play'||state==='goal'||state==='over'||state==='pause');
 function send(m,fast){m.v=PV;const c=fast&&NET.st&&NET.st.open?NET.st:NET.ev;if(c&&c.open)try{c.send(m)}catch(e){}}
 function setFlip(f){if(viewFlip!==f){viewFlip=f;resize()}}
-function clearMatch(){SUP.aim=-1;puck.sup=-1;PAR.who=-1;puck.par=-1;NET.lastHt=0;NET.praw=null;NET.perr=null;placed.forEach(drop);placed=[];drags.clear();arm[0]=arm[1]=null;fx.length=0;NET.snaps=[];NET.evq=[];NET.applied=null;NET.myPtr=null;NET.ptrs.clear();ts=1}
+function clearMatch(){NET.gfz=0;PD.x=PD.y=0;NET.gL=null;NET.gZ=null;NET.gjump=null;NET.gpkL=null;NET.ycd=0;NET.pown=0;NET.pg=0;NET.gg=0;NET.gpk=null;NET.gsim=false;SUP.aim=-1;puck.sup=-1;PAR.who=-1;puck.par=-1;NET.lastHt=0;NET.praw=null;NET.perr=null;placed.forEach(drop);placed=[];drags.clear();arm[0]=arm[1]=null;fx.length=0;NET.snaps=[];NET.evq=[];NET.applied=null;NET.myPtr=null;NET.ptrs.clear();ts=1}
 function netReset(){NET.oth=null;
   const pr=NET.peer,cs=[NET.ev,NET.st];
   Object.assign(NET,{peer:null,role:null,ev:null,st:null,gp:null,open:false,fxq:[],off:null,rtt:-1});clearTimeout(NET.cto);LOB.busy=false;
@@ -844,6 +875,10 @@ function rx(d){
   }
   if(NET.role==='host'){
     if(mode!=='online')return;
+    if(d.t==='gp'){if(d.g===NET.pg&&NET.pown===1&&d.q>NET.gq){NET.gq=d.q;NET.gpk={pk:d.pk,rx:hnow()}}return} // ゲストが計算したパック
+    if(d.t==='ev'){noFwd=true;try{d.l.forEach(playEv)}finally{noFwd=false}return} // ゲストの打撃のエフェクト・音
+    if(d.t==='own'){if(d.g===NET.pg&&NET.pown===1&&state==='play'){const ox=puck.x,oy=puck.y;NET.pown=0;NET.ycd=hnow()+150;setPk(d.pk);advancePk(clamp(Math.max(0,NET.rtt)/2,0,150)/1000*ts);pdJump(ox,oy)}return} // ゲスト→ホストへ受け渡し（表示はなめらかにつなぐ）
+    if(d.t==='q'){hostReq(d);return}
     const id='r'+d.id;
     if(d.t==='pm'){const q=NET.rseq.get(id);if(q!=null&&d.q<=q)return;NET.rseq.set(id,d.q)} // 順不同チャネル：古い入力は捨てる
     rctx=true;try{
@@ -857,6 +892,7 @@ function rx(d){
   switch(d.t){
   case 'start':clearMatch();mode='online';P=[mk(0),mk(1)];state='play';live=false;setFlip(true);_seq([523,659,784,1047,0,784,1047],.08);break;
   case 'lobby':if(mode==='online')toLobby();break;
+  case 'own':if(mode==='online'&&d.o===1){const ox=puck.x,oy=puck.y;NET.ycd=hnow()+150;setPk(d.pk);NET.gg=d.g;NET.gseq=0;const sp0=SPD,st0=state;SPD=NET.hsp||SPD;state='play';NET.gsim=true;try{advancePk(clamp(Math.max(0,NET.rtt)/2,0,150)/1000*ts)}finally{NET.gsim=false;SPD=sp0;state=st0}NET.praw=null;pdJump(ox,oy)}break; // 表示中の状態（少し遅れている）に関係なく受け取る // ホスト→ゲスト：ここからゲストが計算
   case 'snap':{if(mode!=='online')return;
     // 表示遅延を回線に合わせる：最小遅延を基準(off)に、届くのが遅れた分(late)の揺れ(jit)と送信間隔(gap)だけ待つ
     const s=d.ht-hnow();if(NET.off==null||s>NET.off)NET.off=s;else NET.off-=.03;
@@ -866,22 +902,37 @@ function rx(d){
     if(S.length>40)S.splice(0,S.length-40);break}
   case 'ev':if(mode!=='online')break;
     // 自陣（上半分）で起きたエフェクト・音は待たずに即再生（打った手応えを遅らせない）
-    if(guestOn()&&d.l.some(e=>e[1]==='f'&&e[4]<MID))d.l.forEach(playEv);else for(const e of d.l)NET.evq.push(e);break;
+    for(const e of d.l)NET.evq.push(e);break;
   }
 }
+function hostReq(d){if(NET.pown!==1||d.g!==NET.pg||state!=='play')return;const a=d.a||[];
+  if(d.k==='give'){if(P[a[0]]&&P[a[0]].box.on)give(P[a[0]]);return}
+  if(d.k==='brk'){const it=placed.find(q=>q.id===a[0]);if(it){breakItem(it);placed=placed.filter(q=>{if(q.dead){drop(q);return false}return true})}return}
+  if(d.k==='stun'){if(P[a[0]])stunP(a[0]);return}
+  {const ox=puck.x,oy=puck.y;NET.pown=0;NET.pg++;setPk(d.pk);pdJump(ox,oy)} // 得点・パリィ・スーパー：ホストが引き取って決める
+  if(d.k==='goal')goal(a[0]);else if(d.k==='parry')parryStart(a[0],a[1],a[2]);else if(d.k==='super')superTrigger(a[0])}
+/* ホスト：ゲストが計算しているパックを、届くまでの時間ぶん先へ進めて置く */
+function hostGuestPuck(){const G=NET.gpk;if(!G)return;const ox=puck.x,oy=puck.y;
+  if(hnow()-G.rx>400+Math.max(0,NET.rtt)){setPk(G.pk);hostRevoke();NET.wd=(NET.wd||0)+1;pdJump(ox,oy);return} // ゲストから届かない：最後の値から取り返す
+  const t=clamp(Math.max(0,NET.rtt)/2+hnow()-G.rx,0,200)/1000*ts*SPD;
+  if(G!==NET.gpkL&&NET.gpkL){const q0=gPredict(ox,oy,puck.vx,puck.vy,(hnow()-NET.gpkT)/1000*ts*SPD);setPk(G.pk);const q=gPredict(puck.x,puck.y,puck.vx,puck.vy,t);puck.x=q.x;puck.y=q.y;puck.vx=q.vx;puck.vy=q.vy;pdJump(q0.x,q0.y)} // 新しい値が届いた：予想とのずれだけ表示でなめらかに
+  else{setPk(G.pk);const q=gPredict(puck.x,puck.y,puck.vx,puck.vy,t);puck.x=q.x;puck.y=q.y;puck.vx=q.vx;puck.vy=q.vy}
+  if(puck.air>0)puck.air=Math.max(0,puck.air-t);NET.gpkL=G;NET.gpkT=hnow()}
+function hostRevoke(){if(NET.role==='host'&&NET.pown===1){NET.pown=0;NET.pg++}} // ホストが取り上げる（得点・サーブ・中断）
+/* ホスト：受け渡し（中央線をこえたらゲストへ）と、プレー以外のときの取り上げ */
+function hostOwn(){if(NET.role!=='host'||mode!=='online'||!NET.open)return;
+  if(state!=='play'||SUP.aim>=0||PAR.who>=0){if(NET.pown===1){NET.pown=0;NET.pg++}return}
+  if(NET.pown===0&&puck.y<MID-OWN_H&&!puck.boom){NET.pown=1;NET.pg++;NET.gq=0;NET.gpk={pk:pkFull(),rx:hnow()+Math.max(0,NET.rtt)/2};NET.gpkL=NET.gpk;NET.gpkT=hnow();send({t:'own',o:1,g:NET.pg,pk:pkFull()})}}
 /* ---- ホスト：毎フレームの送信 ---- */
 function hostFlush(){
   if(NET.role!=='host'||!NET.open||mode!=='online')return;
   const now=hnow();
-  if(NET.fxq.length){
-    const l=NET.fxq.map(r=>{const m=r.m.slice();if(m[0]==='f'){const o=r.o||{},x={};for(const k of ['nx','ny','ang','tx','ty','who'])if(o[k]!=null)x[k]=o[k];m.push(x)}return [now,...m]});
-    NET.fxq=[];send({t:'ev',l});
-  }
+  flushEv();
   if((state==='play'||state==='goal'||state==='over'||state==='pause')&&now-NET.lastSnap>=SNAP_MS){NET.lastSnap=now;send(snapMsg(now),true)}
 }
 const r1=v=>Math.round(v*10)/10,r3=v=>Math.round(v*1000)/1000;
 function snapMsg(now){
-  return {t:'snap',ht:now,st:state,gt:r3(goalT),ot:r3(overT),lv:live?1:0,ts:r3(ts),sp:SPD,ls:lastScorer,su:[SUP.aim,r3(SUP.t),r3(SUP.dx),r3(SUP.dy)],pa:[PAR.who,r3(PAR.t),r3(PAR.dx),r3(PAR.dy),PAR.T||PARC.t],pp:puck.par,pw:P.map(p=>p.pw?1:0),stn:P.map(p=>r3(p.stun)),ps:puck.sup,
+  return {t:'snap',ht:now,po:NET.pown,pg:NET.pg,st:state,gt:r3(goalT),ot:r3(overT),lv:live?1:0,ts:r3(ts),sp:SPD,ls:lastScorer,su:[SUP.aim,r3(SUP.t),r3(SUP.dx),r3(SUP.dy)],pa:[PAR.who,r3(PAR.t),r3(PAR.dx),r3(PAR.dy),PAR.T||PARC.t],pp:puck.par,pw:P.map(p=>p.pw?1:0),stn:P.map(p=>r3(p.stun)),ps:puck.sup,
     pk:[r1(puck.x),r1(puck.y),r1(puck.vx),r1(puck.vy),r3(puck.air),puck.airT,r3(puck.hold),puck.side,puck.boom?1:0,puck.inMud?1:0],
     m:P.map(p=>[r1(p.x),r1(p.y)]),sc:P.map(p=>p.score),it:P.map(p=>p.items),
     bx:P.map(p=>[p.box.on?1:0,r1(p.box.x),r1(p.box.y),r3(p.box.cd),r3(p.box.spin)]),
@@ -896,7 +947,7 @@ function guestDown(id,x,y){
   NET.ptrs.set(id,{x,y});send({t:'pd',id,x,y});
   if(state==='over'||state==='pause')return;
   const l=local(1,x,y);
-  if(l.v<=FY1&&y<MID&&!arm[1]&&NET.myPtr==null){NET.myPtr=id;aim(P[1],x,y)} // 自分のマレットは即時に動かす（予測）
+  if(l.v<=FY1&&y<MID&&!arm[1]&&NET.myPtr==null){NET.myPtr=id;P[1].ptr=id;aim(P[1],x,y)} // 自分のマレットは即時に動かす（予測）
 }
 function guestMove(id,x,y){
   const p=NET.ptrs.get(id);if(!p)return;p.x=x;p.y=y;
@@ -906,7 +957,7 @@ function guestMove(id,x,y){
 function guestUp(id,x,y,type){
   if(!NET.ptrs.has(id))return;NET.ptrs.delete(id);
   send({t:'pu',id,x,y,c:type==='pointercancel'?1:0});
-  if(id===NET.myPtr)NET.myPtr=null;
+  if(id===NET.myPtr){NET.myPtr=null;P[1].ptr=null;P[1].relT=hnow();P[1].relRemote=false}
 }
 /* ゲスト：パックの先読み。壁の反射・減速（摩擦）・ゴール口を含めて t 秒（パックの時間）進める */
 function gPredict(x,y,vx,vy,t){const n=Math.max(1,Math.ceil(t/.008)),h=t/n,f=Math.exp(-.28*h);
@@ -916,11 +967,12 @@ function gPredict(x,y,vx,vy,t){const n=Math.max(1,Math.ceil(t/.008)),h=t/n,f=Mat
   return {x,y,vx,vy}}
 /* ---- ゲスト：状態の反映 ---- */
 function applySnap(a){
-  if(a.pa){PAR.who=a.pa[0];PAR.t=a.pa[1];PAR.dx=a.pa[2];PAR.dy=a.pa[3];PAR.T=a.pa[4]||.5;puck.par=a.pp}
-  if(a.su){SUP.aim=a.su[0];SUP.t=a.su[1];SUP.dx=a.su[2];SUP.dy=a.su[3];P.forEach((p,i)=>{p.pw=!!a.pw[i];p.stun=a.stn[i]});puck.sup=a.ps}
+  NET.hsp=a.sp||NET.hsp;
+  if(a.pa){PAR.who=a.pa[0];PAR.t=a.pa[1];PAR.dx=a.pa[2];PAR.dy=a.pa[3];PAR.T=a.pa[4]||.5;if(!NET.gg)puck.par=a.pp}
+  if(a.su){SUP.aim=a.su[0];SUP.t=a.su[1];SUP.dx=a.su[2];SUP.dy=a.su[3];P.forEach((p,i)=>{p.pw=!!a.pw[i];p.stun=a.stn[i]});if(!NET.gg)puck.sup=a.ps}
   const was=state;state=a.st;goalT=a.gt;overT=a.ot;live=!!a.lv;ts=a.ts;lastScorer=a.ls;
   if(state==='goal'&&was==='play'){railFlash=2;flash=0}
-  const k=a.pk;puck.air=k[4];puck.airT=k[5];puck.hold=k[6];puck.side=k[7];puck.boom=!!k[8];puck.inMud=!!k[9];
+  const k=a.pk;if(!NET.gg){puck.air=k[4];puck.airT=k[5];puck.inMud=!!k[9]}puck.hold=k[6];puck.side=k[7];puck.boom=!!k[8];
   P.forEach((p,i)=>{p.score=a.sc[i];p.items=a.it[i].slice();const b=a.bx[i];p.box.on=!!b[0];p.box.x=b[1];p.box.y=b[2];p.box.cd=b[3];p.box.spin=b[4];
     const f=a.fl[i];p.fl=f[0];p.flc=f[1];p.fls=f[2]});
   const old=new Map(placed.map(it=>[it.id,it]));
@@ -938,57 +990,61 @@ function guestUpdate(dt){
   for(const p of P)p.fl=Math.max(0,p.fl-dt);zoneFl=Math.max(0,zoneFl-dt);
   for(const f of fx)f.t+=dt;
   for(let k=fx.length-1;k>=0;k--)if(fx[k].t>fx[k].life)fx.splice(k,1);
-  NET.dly+=(clamp(NET.gap+NET.jit+6,DMIN,DMAX)-NET.dly)*Math.min(1,dt*2);
-  const rt=hnow()+(NET.off||0)-NET.dly;
-  // エフェクト・音（ホストの発生時刻に合わせて再生）
-  while(NET.evq.length&&(NET.off==null||NET.evq[0][0]<=rt))playEv(NET.evq.shift());
+  // v1.84〜：遅らせて補間するのをやめ、いちばん新しいスナップショットを「今」まで進めて見せる（ずれは表示側の PD でなめらかに）
+  while(NET.evq.length)playEv(NET.evq.shift()); // エフェクト・音は届いたらすぐ
   const S=NET.snaps;if(!S.length)return;
-  while(S.length>=2&&S[1].ht<=rt)S.shift();
-  const a=S[0],b=S.length>1&&a.ht<=rt?S[1]:null,u=b?clamp((rt-a.ht)/(b.ht-a.ht),0,1):0;
-  if(NET.applied!==a){NET.applied=a;applySnap(a)}
-  const L=(i,j)=>b?a[i][j]+(b[i][j]-a[i][j])*u:a[i][j];
-  // パック：2スナップ間を線形補間（次が無ければ速度で少しだけ外挿）
-  const ox=puck.x,oy=puck.y;let ix,iy;
-  if(b&&Math.hypot(b.pk[0]-a.pk[0],b.pk[1]-a.pk[1])<300){ix=L('pk',0);iy=L('pk',1)}
-  else{const e=b?0:clamp(rt-a.ht,0,DMAX)/1000*(state==='play'?1:0)*ts*(a.sp||1),q=gPredict(a.pk[0],a.pk[1],a.pk[2],a.pk[3],e);ix=q.x;iy=q.y}
-  // 自陣（上半分）では「いまホストに届く入力が当たる位置」まで最新スナップショットから外挿して描く
-  // （＝打ってから反応までの遅れを往復時間だけに縮める）。相手陣地は従来どおり補間（相手の打撃を正しく見せる）
-  const Z=S[S.length-1],zk=Z.pk,live2=state==='play'&&!zk[9]&&!zk[8];
-  let rx=ix,ry=iy;
-  if(live2){
-    const t=clamp(hnow()+(NET.off||0)+Math.max(0,NET.rtt)-Z.ht,0,120)/1000*Z.ts*(Z.sp||1);
-    const q=gPredict(zk[0],zk[1],zk[2],zk[3],t),ex=q.x,ey=q.y;
-    // 補間（相手陣地）→先読み（自陣）の切り替え：中央線の前後240の幅で、時間もかけてなめらかに
-    const u0=clamp((MID+140-zk[1])/240,0,1),wt=u0*u0*(3-2*u0);NET.gw=(NET.gw??wt)+(wt-(NET.gw??wt))*Math.min(1,dt*10);
-    const w=NET.gw;rx=ix+(ex-ix)*w;ry=iy+(ey-iy)*w;
-  }else NET.gw=0
-  // 予測が外れたときの飛びは 40ms ほどでなめらかに戻す
-  const pr=NET.praw,E=NET.perr||(NET.perr={x:0,y:0});
-  if(pr){const dx=rx-(pr.x+zk[2]*dt*Z.ts*(Z.sp||1)),dy=ry-(pr.y+zk[3]*dt*Z.ts*(Z.sp||1));if(Math.hypot(dx,dy)>150){E.x=E.y=0}else{E.x-=dx;E.y-=dy}}
-  NET.praw={x:rx,y:ry};const k=Math.exp(-dt*14);E.x*=k;E.y*=k; // ずれは約70msかけて戻す（急に跳ばない）
-  const el=Math.hypot(E.x,E.y);if(el>90){E.x*=90/el;E.y*=90/el}
-  puck.x=rx+E.x;puck.y=ry+E.y;
-  // 見た目だけ：自分のマレットにめり込ませない
-  const me0=P[1],mdx=puck.x-me0.x,mdy=puck.y-me0.y,md=Math.hypot(mdx,mdy);
-  if(live2&&!zk[4]&&md<MR+PR&&md>.01){puck.x=me0.x+mdx/md*(MR+PR);puck.y=me0.y+mdy/md*(MR+PR)}
-  puck.vx=zk[2];puck.vy=zk[3];
-  if(Math.hypot(puck.x-ox,puck.y-oy)>200)puck.trail=[];
-  puck.trail.push({x:puck.x,y:puck.y,sp:Math.hypot(puck.vx,puck.vy)});if(puck.trail.length>10)puck.trail.shift();
-  // 相手のマレットは補間、自分のマレットはローカル即時（ずれが大きいときだけホストへ寄せる）
-  const p0=P[0];p0.x=b?a.m[0][0]+(b.m[0][0]-a.m[0][0])*u:a.m[0][0];p0.y=b?a.m[0][1]+(b.m[0][1]-a.m[0][1])*u:a.m[0][1];
-  const me=P[1],hm=S[S.length-1].m[1];
+  const Z=S[S.length-1];
+  if(NET.applied!==Z){NET.applied=Z;applySnap(Z)}
+  if(NET.gg&&Z.pg>NET.gg){NET.gg=0;NET.gjump={x:puck.x,y:puck.y}} // ホストが取り上げた（得点・中断など。番号が新しくなる。権利より古いスナップショットは見ない）
+  const m0=P.map(p=>[p.x,p.y]);
+  // 相手のマレット：最新の値へすばやく寄せる
+  {const p0=P[0],q=Math.min(1,dt*30);p0.x+=(Z.m[0][0]-p0.x)*q;p0.y+=(Z.m[0][1]-p0.y)*q}
+  // 自分のマレットはローカル即時（ずれが大きいときだけホストへ寄せる）
+  const me=P[1],hm=Z.m[1];
   if(NET.myPtr!=null&&state!=='pause'&&!(me.stun>0)&&SUP.aim!==1&&PAR.who!==1){
     const inM=placed.some(it=>it.type==='mud'&&Math.hypot(me.x-it.x,me.y-it.y)<IT.mud.r);
     let dx=me.tx-me.x,dy=me.ty-me.y;const d=Math.hypot(dx,dy),mx=3400*(inM?.4:1)*(SUP.aim>=0||PAR.who>=0?STOP_MV:1)*dt;if(d>mx){dx*=mx/d;dy*=mx/d}
     me.x+=dx;me.y+=dy;
     if(d<5&&Math.hypot(me.x-hm[0],me.y-hm[1])>40){const q=Math.min(1,dt*10);me.x+=(hm[0]-me.x)*q;me.y+=(hm[1]-me.y)*q}
   }else{const q=Math.min(1,dt*15);me.x+=(hm[0]-me.x)*q;me.y+=(hm[1]-me.y)*q;me.tx=me.x;me.ty=me.y}
+  // パック（ホストが計算中）：最新の値を、届くまでの時間ぶん先へ進めて置く
+  if(NET.gfz&&Z.pg<=NET.gfz&&Z.st==='play'){} // 自分の計算でゴールした：ホストの得点が届くまでパックはその場に
+  else if(!NET.gg){NET.gfz=0;
+    const zk=Z.pk,ox=puck.x,oy=puck.y,play=state==='play'&&!zk[8],sp=Z.ts*(Z.sp||1);
+    const age=play?clamp(hnow()+(NET.off||0)-Z.ht+Math.max(0,NET.rtt)/2,0,250)/1000*sp:0;
+    const q=gPredict(zk[0],zk[1],zk[2],zk[3],age);
+    if(play&&!zk[4])for(const m of P){const dx=q.x-m.x,dy=q.y-m.y,d=Math.hypot(dx,dy),R=mrOf(m.i)+PR;if(d<R&&d>.01){q.x=m.x+dx/d*R;q.y=m.y+dy/d*R}} // 見た目だけ：マレットにめり込ませない（当たりの結果は届いてから）
+    const L=NET.gL;puck.x=q.x;puck.y=q.y;puck.vx=q.vx;puck.vy=q.vy;
+    if(Z!==NET.gZ){if(L&&play&&NET.gZst==='play'){const c=gPredict(L.x,L.y,L.vx,L.vy,(hnow()-L.t)/1000*sp);pdJump(c.x,c.y)}NET.gZ=Z;NET.gZst=play?'play':state} // 新しい値：予想とのずれだけ表示でなめらかに
+    if(NET.gjump){pdJump(NET.gjump.x,NET.gjump.y);NET.gjump=null} // 自分の計算から切りかわった瞬間
+    NET.gL={x:q.x,y:q.y,vx:q.vx,vy:q.vy,t:hnow()};
+    if(Math.hypot(puck.x-ox,puck.y-oy)>200)puck.trail=[];
+    puck.trail.push({x:puck.x,y:puck.y,sp:Math.hypot(puck.vx,puck.vy)});if(puck.trail.length>10)puck.trail.shift();
+  }else NET.gL=null;
   // ドラッグ中のアイテム（自分の指はローカルの位置で描く）
   drags.clear();
-  for(const q of a.dr){const bq=b&&b.dr.find(z=>z[0]===q[0]);let x=bq?q[4]+(bq[4]-q[4])*u:q[4],y=bq?q[5]+(bq[5]-q[5])*u:q[5];
+  for(const q of Z.dr){let x=q[4],y=q[5];
     if(q[0][0]==='r'){const lp=NET.ptrs.get(+q[0].slice(1));if(lp){x=lp.x;y=lp.y}}
     drags.set(q[0],{i:q[1],slot:q[2],type:q[3],x,y,t:q[6]})}
+  if(NET.gg)guestSim(dt,m0,Z);
 }
+/* ゲスト：自分の陣地にあるパックを自分で計算する（本体と同じ sub を使う。ルールが動く所はホストへ頼む） */
+function guestSim(dt,m0,Z){P.forEach((p,i)=>{p.vx=(p.x-m0[i][0])/Math.max(dt,1e-3);p.vy=(p.y-m0[i][1])/Math.max(dt,1e-3)});if(Z.pg===NET.gg&&(Z.st!=='play'||Z.su[0]>=0||Z.pa[0]>=0))return;
+  const st0=state;state='play'; // 表示は少し遅れたスナップショットだが、パックの計算は今のホストの状態（プレー中）に合わせる
+  const gd=dt*ts,sp0=SPD;SPD=NET.hsp||SPD;const ms=P.map((p,i)=>({i,ox:m0[i][0],oy:m0[i][1],nx:p.x,ny:p.y,x:m0[i][0],y:m0[i][1],vx:(p.x-m0[i][0])/Math.max(dt,1e-3),vy:(p.y-m0[i][1])/Math.max(dt,1e-3)}));
+  const ox=puck.x,oy=puck.y;NET.gsim=true;
+  try{const N=6;for(let k=1;k<=N&&NET.gg&&state==='play';k++){for(const m of ms){m.x=m.ox+(m.nx-m.ox)*k/N;m.y=m.oy+(m.ny-m.oy)*k/N}sub(gd/N,ms)}
+    if(placed.some(q=>q.dead))placed=placed.filter(q=>{if(q.dead){drop(q);return false}return true});
+    puck.land=Math.max(0,puck.land-gd*SPD);puck.boostT=Math.max(0,puck.boostT-gd*SPD);
+    if(puck.par>=0){puck.parT-=gd;if(puck.parT<=0||Math.hypot(puck.vx,puck.vy)<560)puck.par=-1}
+    if(puck.sup>=0){puck.supT-=gd;if(puck.supT<=0||Math.hypot(puck.vx,puck.vy)<560)puck.sup=-1}
+  }finally{NET.gsim=false;SPD=sp0;state=st0}
+  if(Math.hypot(puck.x-ox,puck.y-oy)>200)puck.trail=[];
+  puck.trail.push({x:puck.x,y:puck.y,sp:Math.hypot(puck.vx,puck.vy)});if(puck.trail.length>10)puck.trail.shift();
+  flushEv();
+  if(!NET.gg)return;
+  if(puck.y>MID+OWN_H){send({t:'own',o:0,g:NET.gg,pk:pkFull()});NET.gg=0;NET.gjump={x:puck.x,y:puck.y};NET.praw=null;NET.gw=null;if(NET.perr){NET.perr.x=NET.perr.y=0};return} // 中央線をこえた：ホストへ渡す
+  send({t:'gp',g:NET.gg,q:++NET.gseq,pk:pkFull()},true)}
 function netTick(){ // 生存確認（1秒ごとに ping、3秒無応答で切断）
   if(!NET.role){return}
   const now=hnow();
@@ -1253,7 +1309,7 @@ function bumperHit(it,r){
   return v;
 }
 /* スーパーシュートで設置物が壊れる（印を付けて substep の最後に取り除く） */
-function breakItem(it){if(it.dead)return;it.dead=true;const c=IT[it.type].c;addFx('impact',it.x,it.y,95,'',c);addFx('wave',it.x,it.y,IT[it.type].r+40,'',c);noise(.25,.12);juice(8,.03,.5,.1,c)}
+function breakItem(it){if(it.dead)return;if(gFwd('brk',[it.id])){it.dead=true;return}it.dead=true;const c=IT[it.type].c;addFx('impact',it.x,it.y,95,'',c);addFx('wave',it.x,it.y,IT[it.type].r+40,'',c);noise(.25,.12);juice(8,.03,.5,.1,c)}
 function sub(h,ms){
   const hp=h*SPD; // パックの時間：ゲームスピードはパックの動き（移動・減速・空中時間・加速）だけに掛かる
   puck.x+=puck.vx*hp;puck.y+=puck.vy*hp;
@@ -1276,6 +1332,7 @@ function sub(h,ms){
       if((puck.sup===m.i&&puck.supT>2.25)||(puck.par===m.i&&puck.parT>1.85))continue; // 発射直後は撃った本人のマレットと当たらない
       const dx=puck.x-m.x,dy=puck.y-m.y,d=Math.hypot(dx,dy),MR=mrOf(m.i);
       if(d<MR+PR&&d>0){
+        if(netYield(m.i))return; // 相手のマレット：相手の端末へ計算を渡す
         const nx=dx/d,ny=dy/d;puck.x=m.x+nx*(MR+PR);puck.y=m.y+ny*(MR+PR);
         { // 壁・角に押し付けられたパックは壁の外へ出さない（ゴール口以外）。重なった分はマレットを押し戻す
           const cx=clamp(puck.x,PR,FW-PR),cy=Math.abs(cx-FW/2)<GW/2+(puck.y<MID?WB.t:0)?puck.y:clamp(puck.y,FY0+PR,FY1-PR);
@@ -1337,7 +1394,7 @@ function update(dt){
   if(guestOn()){guestUpdate(dt);return} // ゲストは物理を回さない
   LOB.err=Math.max(0,LOB.err-dt);NET.disc=Math.max(0,NET.disc-dt);
   if(state==='dev'){devUpdate(dt);return}
-  if(state==='pause'){for(const f of fx)f.t+=dt;for(let k=fx.length-1;k>=0;k--)if(fx[k].t>fx[k].life)fx.splice(k,1);return} // 中断中は時間を止める
+  if(state==='pause'){hostRevoke();for(const f of fx)f.t+=dt;for(let k=fx.length-1;k>=0;k--)if(fx[k].t>fx[k].life)fx.splice(k,1);return} // 中断中は時間を止める
   for(const i of [0,1])if(arm[i]){const a=arm[i];a.t-=dt;if(P[i].items[a.slot]!==a.type||state!=='play')arm[i]=null;else if(a.t<=0){arm[i]=null;expire(i,a.slot,a.type)}}
   for(const [id,d] of drags){d.t-=dt;if(d.t<=0||state!=='play'){drags.delete(id);if(d.t<=0)expire(d.i,d.slot,d.type)}}
   ts+=((drags.size||arm[0]||arm[1]||SUP.aim>=0||PAR.who>=0?.15:1)-ts)*Math.min(1,dt*12);
@@ -1371,13 +1428,15 @@ function update(dt){
   if(PAR.who>=0&&state==='play')return; // パリィの停止中はパック・タイマーを止めておく
   if(!isFinite(puck.x)||!isFinite(puck.y)||!isFinite(puck.vx)||!isFinite(puck.vy)||puck.x<-50||puck.x>FW+50){serve(puck.y<MID?1:0)}
   if(state==='goal'){goalT-=dt;if(goalT<=0){state='play';serve(1-lastScorer)}return}
-  const N=6;
-  for(let k=1;k<=N&&state==='play'&&SUP.aim<0;k++){ // 構え中はパックを止めておく
+  const N=6,gown=mode==='online'&&NET.pown===1; // gown＝ゲストがパックを計算中（ホストは受け取った値を置くだけ）
+  if(gown){hostGuestPuck();if(placed.some(q=>q.dead))placed=placed.filter(q=>{if(q.dead){drop(q);return false}return true})}
+  else for(let k=1;k<=N&&state==='play'&&SUP.aim<0&&!(mode==='online'&&NET.pown===1);k++){ // 構え中はパックを止めておく（オンライン：途中でゲストへ渡したらそこで止める）
     for(const m of ms){m.x=m.ox+(m.nx-m.ox)*k/N;m.y=m.oy+(m.ny-m.oy)*k/N}
     sub(gd/N,ms);
   }
+  hostOwn();
   // 端の壁際で止まったパックを押し出す
-  if(SUP.aim<0&&Math.hypot(puck.vx,puck.vy)<32&&(puck.y<FY0+PR+40||puck.y>FY1-PR-40)){puck.still+=gd;
+  if(!gown&&SUP.aim<0&&Math.hypot(puck.vx,puck.vy)<32&&(puck.y<FY0+PR+40||puck.y>FY1-PR-40)){puck.still+=gd;
     if(puck.still>1.2){puck.still=0;puck.vy+=puck.y<MID?192:-192;puck.vx+=puck.x<FW/2?96:-96;addFx('wave',puck.x,puck.y,50,'','#fff');beep(440,.05)}}else puck.still=0;
   for(const it of placed)if(it.type==='mud'&&Math.random()<gd*2.5)addFx('mud',it.x+rnd(-45,45),it.y+rnd(-45,45),rnd(.6,1.1),'bub');
   if(puck.inMud&&Math.random()<gd*5)addFx('mud',puck.x+rnd(-28,28),puck.y+rnd(-28,28),.8,'bub');
@@ -2053,7 +2112,7 @@ let last=performance.now();
 function loop(t){
   {const [w,h]=measure();if(w!==W||h!==H)resize()} // 表示サイズが変わっていたら即座に測り直す（タッチ位置のずれ防止）
   const dt=Math.min(.033,Math.max(.001,(t-last)/1000));last=t;
-  try{if(hitstop>0){hitstop-=dt;clock+=dt*.2;for(const f of fx)if(f.k==='stop')f.t+=dt}else update(dt);shake*=Math.exp(-dt*9);ab=Math.max(0,ab-dt*4);railFlash=Math.max(0,railFlash-dt);rallyPop=Math.max(0,rallyPop-dt);if(has3D)render3D();drawAll();hostFlush()}catch(err){console.error(err)}
+  try{if(hitstop>0){hitstop-=dt;clock+=dt*.2;for(const f of fx)if(f.k==='stop')f.t+=dt}else update(dt);shake*=Math.exp(-dt*9);ab=Math.max(0,ab-dt*4);railFlash=Math.max(0,railFlash-dt);rallyPop=Math.max(0,rallyPop-dt);{const k=Math.exp(-dt/pdTau());PD.x*=k;PD.y*=k;if(mode!=='online'||NET.noPD){PD.x=PD.y=0}const sx=puck.x,sy=puck.y;puck.x+=PD.x;puck.y+=PD.y;try{if(has3D)render3D();drawAll()}finally{puck.x=sx;puck.y=sy}}hostFlush()}catch(err){console.error(err)}
   requestAnimationFrame(loop);
 }
 applyTheme();if(has3D){build3D();applyTheme()}
@@ -2066,7 +2125,7 @@ if(window.visualViewport)visualViewport.addEventListener('resize',resizeSoon);
 if(document.fonts&&document.fonts.load){document.fonts.load('20px "Press Start 2P"');document.fonts.load('20px DotGothic16')}
 requestAnimationFrame(loop);
 // 開発・テスト用（?debug のときだけ）：状態の参照と論理座標→画面座標
-if(/[?&]debug/.test(location.search))window.__AH={get SPD(){return SPD},get cpu(){return cpu},get TH(){return TH},POST,BOSS,WB,SUP,get PAR(){return PAR},get hitstop(){return hitstop},get shake(){return shake},hit:(...a)=>hit(...a),NET,LOB,get P(){return P},puck,get arm(){return arm},get drags(){return [...drags.values()]},get placed(){return placed},get state(){return state},get mode(){return mode},get live(){return live},get ts(){return ts},get fx(){return fx},get viewFlip(){return viewFlip},
+if(/[?&]debug/.test(location.search))window.__AH={PD,get SPD(){return SPD},get cpu(){return cpu},get TH(){return TH},POST,BOSS,WB,SUP,get PAR(){return PAR},get hitstop(){return hitstop},get shake(){return shake},hit:(...a)=>hit(...a),NET,LOB,get P(){return P},puck,get arm(){return arm},get drags(){return [...drags.values()]},get placed(){return placed},get state(){return state},get mode(){return mode},get live(){return live},get ts(){return ts},get fx(){return fx},get viewFlip(){return viewFlip},
   scr(x,y){if(viewFlip){x=FW-x;y=TL-y}return rot?{x:VX+OX+y*S,y:VY+OY+(FW-x)*S}:{x:VX+OX+x*S,y:VY+OY+y*S}},give(i,k){P[i].items.push(k)},spawnFx(k,x,y,sc,col,ex){const f=addFx(k,x,y,sc,'',col);if(f&&ex)Object.assign(f,ex);return !!f},setTH(o){Object.assign(TH,o);applyTheme()},rx,pdown,ctl};
 }
 </script>
