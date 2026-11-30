@@ -93,6 +93,10 @@ const PASS={
   shinshoku:{n:'侵食',d:['ブレイクしない代わりに','当てるたび微ダメージ'],ic:'W',c:'#8aff5a',st:1,rare:1,k:'mult',ap:()=>{}},
   juugeki:{n:'重撃',d:['敵の耐久を','早く削る'],ic:'G',c:'#6a8dff',st:1,k:'act',ap:()=>{}},
   hahen:{n:'破片',d:['ブレイクの瞬間','追加ダメージ'],ic:'H',c:'#f368e0',st:1,k:'act',ap:()=>{}},
+  // ---- 成長（v1.85〜）：ゲームが進むほど伸びる決め球 ----
+  nenrin:{n:'年輪',d:['周回するたびに','全ダメージが伸びる'],ic:'年',c:'#d9a05b',st:1,k:'mult',ap:()=>{}},
+  tanren:{n:'鍛錬',d:['スマッシュを打つたび','スマッシュの C が育つ'],ic:'鍛',c:'#ff5577',st:1,k:'plus',ap:()=>{}},
+  mikiri:{n:'見切り',d:['パリィするたび','パリィの C が育つ'],ic:'見',c:'#4aa8ff',st:1,k:'plus',ap:()=>{}},
   // ---- 崩し（v1.81〜）：強い CPU から点を取るための、敵の動きを鈍らせる・球を読みにくくするパーク ----
   iatsu:{n:'威圧',d:['敵のマレットが','8% 遅くなる'],ic:'威',c:'#9a7dff',st:1,k:'brk',ap:()=>{}},
   mekura:{n:'目くらまし',d:['敵の反応が','10% 遅れる'],ic:'目',c:'#7fd3ff',st:1,k:'brk',ap:()=>{}},
@@ -106,13 +110,14 @@ const PKEYS=Object.keys(PASS),MAXP=99; // パークの数の制限はなし（v1
 /* ---- 報酬の系統（v1.81〜）：決め球＝決まったときのダメージを伸ばす／崩し＝強い CPU から点を取る・動きを止める／支え＝ライフ・アイテム・守り ---- */
 const LANES={fin:{n:'決め球',c:'#ff4466'},brk:{n:'崩し',c:'#3aa0ff'},sup:{n:'支え',c:'#44dd77'}},LORDER=['fin','brk','sup'];
 const LANE_OF={};
-for(const k of ['smashp','sokoage','jumpm','gyaku','chiku','counter','shiden','bankm','postm','sokko','nagaki','namak','kasane','renge','giri','amp','kaihou','yoin'])LANE_OF[k]='fin';
+for(const k of ['smashp','sokoage','jumpm','gyaku','chiku','counter','shiden','bankm','postm','sokko','nagaki','namak','kasane','renge','giri','amp','kaihou','yoin','nenrin','tanren','mikiri'])LANE_OF[k]='fin';
 for(const k of ['hard','wide','zan','tsuki','juugeki','hahen','togi','homing','shinshoku','iatsu','mekura','yugami','jitan','curve','kankyu','brkext'])LANE_OF[k]='brk';
 for(const k of ['big','box','life','fav','gosen','kyuki','jump','slot'])LANE_OF[k]='sup';
 const laneOf=k=>LANE_OF[k]||'sup';
 /* 相性：持っているパークと組み合わせが決まる物は出やすさ ×2・カードに★（片方向に書けば両方向） */
 const SYN={};
-[['smashp','shiden'],['smashp','sokoage'],['smashp','togi'],['smashp','renge'],['smashp','amp'],
+[['tanren','smashp'],['mikiri','counter'],['nenrin','amp'],['nenrin','nagaki'],['tanren','hard'],['mikiri','zan'],
+ ['smashp','shiden'],['smashp','sokoage'],['smashp','togi'],['smashp','renge'],['smashp','amp'],
  ['counter','shiden'],['counter','kasane'],['counter','zan'],['counter','tsuki'],['counter','homing'],['counter','giri'],['counter','sokoage'],
  ['jumpm','jump'],['jumpm','box'],['jumpm','life'],['jumpm','fav'],['jumpm','slot'],['jumpm','shiden'],
  ['shiden','sokoage'],['shiden','kaihou'],['kasane','shiden'],['bankm','postm'],['bankm','curve'],['postm','wide'],['sokko','hard'],['nagaki','zan'],
@@ -123,10 +128,11 @@ const SYN={};
 const synWith=k=>(SYN[k]||[]).find(q=>RUN.pass.includes(q));
 const EASY_BRK=['wide','hard','iatsu','mekura','yugami','jitan','brkext']; // 最初の報酬2回は、崩しの枠に分かりやすい物を出しやすく
 /* カードに出す「取ると何が変わるか」の数字（Lv ごと） */
-const NUMS={smashp:['スマッシュの C',n=>Math.round(60*mAt(n))],counter:['パリィの C',n=>Math.round(80*mAt(n))],jumpm:['加速床の C',n=>Math.round(40*mAt(n))],
-  shiden:['紫のときの倍率',n=>'×'+mAt(n)],amp:['全ダメージ',n=>'×'+mAt(n)],sokoage:['当たりの C',n=>'+'+6*n],gyaku:['ライフ3以下の C',n=>'+'+10*n],chiku:['1秒ごとの C',n=>'+'+8*n],
-  namak:['次の打撃の C',n=>'+'+30*n],renge:['触るたびの C',n=>'+'+4*n],kasane:['パリィの加算',n=>'×'+Math.pow(1.2,n-1).toFixed(2)],
-  bankm:['バンクのトリック',n=>'+'+(SC.tr.bank+.2*n).toFixed(1)],postm:['ポストのトリック',n=>'+'+(SC.tr.post+.3*n).toFixed(1)],sokko:['速攻のトリック',n=>'+'+(.5*n).toFixed(1)],nagaki:['ラリー倍率の上限',n=>'×'+(SC.ral.max+.5*n).toFixed(1)],
+const NUMS={smashp:['スマッシュの C',n=>Math.round(SC.c.smash*mAt(n))],counter:['パリィの C',n=>Math.round(SC.c.parry*mAt(n))],jumpm:['加速床の C',n=>Math.round(SC.c.boost*mAt(n))],
+  nenrin:['次の周回の全ダメージ',n=>'×'+nenK(n,(RUN.loop||0)+1).toFixed(1)],tanren:['スマッシュ1回ごとの C',n=>'+'+SC.grow.tan*n],mikiri:['パリィ1回ごとの C',n=>'+'+SC.grow.mik*n],
+  shiden:['紫のときの倍率',n=>'×'+mAt(n)],amp:['全ダメージ',n=>'×'+mAt(n)],sokoage:['当たりの C',n=>'+'+Math.round(6*n*fk())],gyaku:['ライフ3以下の C',n=>'+'+Math.round(10*n*fk())],chiku:['1秒ごとの C',n=>'+'+Math.round(8*n*fk())],
+  namak:['次の打撃の C',n=>'+'+Math.round(30*n*fk())],renge:['触るたびの C',n=>'+'+Math.round(4*n*fk())],kasane:['パリィの加算',n=>'×'+Math.pow(1.2,n-1).toFixed(2)],
+  bankm:['バンクのトリック',n=>'+'+(SC.tr.bank+.2*n).toFixed(1)],postm:['ポストのトリック',n=>'+'+(SC.tr.post+.3*n).toFixed(1)],sokko:['速攻のトリック',n=>'+'+(.5*n).toFixed(1)],nagaki:['ラリー倍率の上限',n=>'×'+(SC.ral.max+n).toFixed(1)],
   hard:['打つ速さ',n=>'+'+12*n+'%'],big:['マレット',n=>'+'+25*n+'%'],wide:['相手のゴール',n=>'+'+2*Math.min(20*n,WSEG-RC)],box:['箱の間隔',n=>'×'+Math.pow(.65,n).toFixed(2)],life:['置いた物',n=>'×'+(1+.6*n).toFixed(1)],
   zan:['パリィ後の敵スタン',n=>(RG.parStun+.2*n).toFixed(1)+'秒'],tsuki:['当てたときのスタン',n=>(.3*n).toFixed(1)+'秒'],juugeki:['耐久への蓄積',n=>'+'+50*n+'%'],hahen:['ブレイク時',n=>'耐久の'+10*n+'%'],
   togi:['白以上の球の速さ',n=>'+'+(15+10*(n-1))+'%'],homing:['曲がる強さ',n=>'×'+n],yoin:['持ち越す C',n=>Math.round(Math.min(.75,.3+.15*(n-1))*100)+'%'],
@@ -140,17 +146,18 @@ const iatsuK=n=>Math.max(.6,1-.08*n),jitanS=n=>Math.max(2,HOLD-.5*n); // 威圧�
 const FXT_P={hard:n=>'打つ速さ +'+12*n+'%',big:n=>'マレット +'+25*n+'%',wide:n=>'相手のゴール 左右に +'+Math.min(20*n,WSEG-RC),box:n=>'箱の間隔 ×'+Math.pow(.65,n).toFixed(2),
   life:n=>'置いた物 ×'+(1+.6*n).toFixed(1),fav:()=>IT[RUN.fav].n+' が3倍出やすい',gosen:()=>'パリィ成功で箱がすぐ出る',giri:()=>'受付半分・成功で次のダメージ ×2',
   zan:n=>'パリィ後の敵スタン +'+(.2*n).toFixed(1)+'秒',tsuki:n=>'パリィ球に当たった敵 '+(.3*n).toFixed(1)+'秒スタン',
-  smashp:n=>'スマッシュのC ×'+mAt(n),sokoage:n=>'すべての当たりのC +'+6*n,jumpm:n=>'自分の置物（加速床・ジャンプ台・バンパー）のC ×'+mAt(n)+'・空中 +'+(.1*n).toFixed(1),gyaku:n=>'ライフ3以下で C +'+10*n,chiku:n=>'自陣で持つ間 1秒ごと C +'+8*n,
+  smashp:n=>'スマッシュのC ×'+mAt(n),nenrin:n=>'全ダメージ ×'+nenK(n).toFixed(1)+'（1周ごと +'+Math.round(SC.grow.nen*n*100)+'%）',tanren:n=>'スマッシュ1回ごと C +'+SC.grow.tan*n+'（今 +'+Math.round(tanC(n))+'）',mikiri:n=>'パリィ1回ごと C +'+SC.grow.mik*n+'（今 +'+Math.round(mikC(n))+'）',
+  sokoage:n=>'すべての当たりのC +'+Math.round(6*n*fk()),jumpm:n=>'自分の置物（加速床・ジャンプ台・バンパー）のC ×'+mAt(n)+'・空中 +'+(.1*n).toFixed(1),gyaku:n=>'ライフ3以下で C +'+Math.round(10*n*fk()),chiku:n=>'自陣で持つ間 1秒ごと C +'+Math.round(8*n*fk()),
   counter:n=>'パリィのC ×'+mAt(n),shiden:n=>'紫の時 ×'+mAt(n),bankm:n=>'バンク +'+(.2*n).toFixed(1),postm:n=>'ポスト +'+(.3*n).toFixed(1),sokko:n=>'3往復以内 +'+(.5*n).toFixed(1),
-  nagaki:n=>'ラリー上限 +'+(.5*n).toFixed(1)+'・5往復未満×0.85',togi:n=>'白以上で球 +'+(15+10*(n-1))+'%・バンパー貫通',namak:n=>'赤〜橙でゴール→次のC +'+30*n,kasane:n=>'パリィで C を足す（加算 ×'+Math.pow(1.2,n-1).toFixed(2)+'）・打撃は半分',
-  renge:n=>'触るたび C +'+4*n+' ずつ重なる',kyuki:()=>'敵HP半分以上を1本で→ライフ+1',yoin:n=>'C の '+Math.round(Math.min(.75,.3+.15*(n-1))*100)+'% を次のパックへ',kaihou:()=>'そのラリー中 C が下がらない・虹で×1.3',amp:n=>'全ダメージ ×'+mAt(n),
+  nagaki:n=>'ラリー上限 +'+n+'・5往復未満×0.85',togi:n=>'白以上で球 +'+(15+10*(n-1))+'%・バンパー貫通',namak:n=>'赤〜橙でゴール→次のC +'+Math.round(30*n*fk()),kasane:n=>'パリィで C を足す（加算 ×'+Math.pow(1.2,n-1).toFixed(2)+'）・打撃は半分',
+  renge:n=>'触るたび C +'+Math.round(4*n*fk())+' ずつ重なる',kyuki:()=>'敵HP半分以上を1本で→ライフ+1',yoin:n=>'C の '+Math.round(Math.min(.75,.3+.15*(n-1))*100)+'% を次のパックへ',kaihou:()=>'そのラリー中 C が下がらない・虹で×1.3',amp:n=>'全ダメージ ×'+mAt(n),
   shinshoku:n=>'ブレイクなし・敵マレットへの打撃で C×'+Math.round(shinRate(n)*100)+'% のダメージ',
   juugeki:n=>'耐久への蓄積 +'+(50*n)+'%',hahen:n=>'ブレイク時 耐久上限の '+(10*n)+'% ダメージ',
   iatsu:n=>'敵マレットの速さ −'+Math.round((1-iatsuK(n))*100)+'%',mekura:n=>'敵の反応 ×'+(1+.1*n).toFixed(1),yugami:n=>'敵の狙いのずれ ×'+(1+.15*n).toFixed(2),
   jitan:n=>'敵の陣地で持てる時間 '+jitanS(n)+'秒（ふつうは'+HOLD+'秒）',curve:n=>'自分が打った球が曲がる '+(RG.curve*n).toFixed(1)+'/秒',kankyu:n=>'真ん中を越えると +'+12*n+'%（1打に1回）',brkext:n=>'GUARD BREAK のスタン '+(RG.dura.stun+n)+'秒',
   jump:n=>'出やすさ '+RG.jumpW[Math.min(n,RG.jumpW.length-1)]+'（ほかは5）・敵の方へ飛ぶ',homing:n=>'曲がる強さ ×'+n+(n>=2?'・跳ね返っても'+RG.homeT+'秒':''),slot:()=>'アイテム欄 3つ'};
 const FXT_E={hard:n=>'打つ速さ +'+12*n+'%',big:n=>'マレット +'+25*n+'%',wide:n=>'自分のゴール 左右に +'+Math.min(20*n,WSEG-RC),life:n=>'ジャンプ台 ×'+(1+.6*n).toFixed(1)};
-const RUN={log:[],mst:null,shots:[],breakT:0,dur:0,durMax:300,durFlash:0,life:7,hp:100,hpMax:100,hpShow:100,hpFlash:0,sc:null,scT:0,pops:[],carry:0,nextC:0,maxDmg:0,expl:false,home:0,listMode:'run',listPg:0,sbBack:null,dOv:null,pOv:null,E:null,items:[],listBack:null,on:false,stage:0,loop:0,wins:0,pass:[],epass:[],lv:{},elv:{},fav:'jump',skills:[],ov:{},cpuOv:{},double:false,res:null,t:0,cards:[],enemy:null,
+const RUN={gr:{smash:0,parry:0},log:[],mst:null,shots:[],breakT:0,dur:0,durMax:300,durFlash:0,life:7,hp:100,hpMax:100,hpShow:100,hpFlash:0,sc:null,scT:0,pops:[],carry:0,nextC:0,maxDmg:0,expl:false,home:0,listMode:'run',listPg:0,sbBack:null,dOv:null,pOv:null,E:null,items:[],listBack:null,on:false,stage:0,loop:0,wins:0,pass:[],epass:[],lv:{},elv:{},fav:'jump',skills:[],ov:{},cpuOv:{},double:false,res:null,t:0,cards:[],enemy:null,
   sk:{jump:0,charge:0,block:0},tele:[],pfl:{},reached:0};
 let SB_FREEZE=false,SB_SLOW=false;
 
@@ -220,7 +227,7 @@ const diffName=d=>d<.2?'とてもよわい':d<.5?'よわい':d<.8?'ややよわ�
    ダメージ ＝ C ×（1＋トリック値の合計）× ラリー倍率 ×（×系パークの積）。敵は HP、自分はライフ制。
    C は自分のマレット・自分のアイテムに当たるたびに上書き（敵が触っても残る）。数値はすべて SC（開発者メニューから変えられる）。 */
 const SC={
-  c:{w:10,m:20,s:30,f:40,smash:60,parry:80,sup:100,boost:40,jump:35,bump:25}, // C の基本値：打撃 弱/中/強/速・スマッシュ・パリィ・スーパー・加速床・ジャンプ台・バンパー
+  c:{w:10,m:20,s:30,f:40,smash:75,parry:80,sup:100,boost:40,jump:35,bump:25}, // C の基本値：打撃 弱/中/強/速・スマッシュ・パリィ・スーパー・加速床・ジャンプ台・バンパー
   rainbow:160,tier:[0,15,25,40,60,80,100], // 虹の境目／段階（赤 橙 黄 緑 青 白 紫）の境目（C に上限はない）
   tr:{bank:.2,bank2:.4,post:.5,air:.3,long:.2,    // トリック値の加算：バンク（2回以上）・ポスト・空中・ロング
     stun:.3,wall:.03,item:.15,parry:.15,smash:.15, // 1ラウンド（サーブからゴールまで）の回数×：敵がスタンした・壁に当たった・アイテムを使った・パリィした・スマッシュした
@@ -229,6 +236,7 @@ const SC={
   ccd:{wall:.3,smash:.3},                          // 回数カウントのクールタイム（秒）：壁・スマッシュは接触イベントが連射されるため、数える間隔をあける
   nullD:.5,                                        // 最初の NULL の動きの強さ d（技はそのまま）
   hp:{zako:100,elite:1.8,nullHp:600,g1:1.5,g2:1.5,gN:5}, // 敵の HP：ザコ・強敵の倍率・NULL／周回ごとの伸び（v1.81〜 ずっと ×1.5。gN 周目までが g1、そのあと g2）
+  grow:{flat:.5,nen:.2,tan:.5,mik:3},              // v1.85〜：＋C 系の周回ごとの伸び／年輪の 1周×Lv の伸び／鍛錬 スマッシュ1回×Lv の C／見切り パリィ1回×Lv の C
   life:{max:7,heal:2},hpStep:.2,                   // 自分のライフの上限・報酬の回復／HP を買うと 1 段ごとに +20%
 };
 const TCOL=['#ff3344','#ff9a1a','#ffe014','#44e060','#3a9bff','#ffffff','#c050ff'],TNAME=['赤','橙','黄','緑','青','白','紫','虹'];
@@ -236,6 +244,9 @@ const MULT=[1,1.3,1.6,2,3,4.5]; // ×加速型パークの Lv ごとの倍率（
 const mAt=n=>n<=0?1:n<MULT.length?MULT[n]:MULT[MULT.length-1]*Math.pow(1.5,n-(MULT.length-1));
 const shinRate=n=>Math.min(.85,.25+.15*(n-1)); // 侵食：敵マレットへの打撃で C の何割を即ダメージにするか（Lv1 25%〜）
 const pl=k=>RUN.pass.includes(k)?(RUN.lv[k]||1):0; // パークの Lv（持っていなければ 0）
+const fk=()=>1+SC.grow.flat*(RUN.loop||0); // ＋C 系パーク（底上げ・逆境・蓄気・連撃・なまくら）の周回補正（v1.85〜）
+const nenK=(n,L=RUN.loop||0)=>1+SC.grow.nen*n*L; // 年輪：全ダメージの倍率
+const tanC=n=>SC.grow.tan*n*((RUN.gr&&RUN.gr.smash)||0),mikC=n=>SC.grow.mik*n*((RUN.gr&&RUN.gr.parry)||0); // 鍛錬・見切り：取ってからの回数 × Lv で育つ C
 const tierOf=c=>{let t=0;for(let i=1;i<SC.tier.length;i++)if(c>=SC.tier[i])t=i;if(pl('kaihou')&&c>=SC.rainbow)t=7;return t};
 const tierHex=t=>t>=7?'#ff66ff':TCOL[clamp(t,0,6)];
 const tierCol=t=>t>=7?'hsl('+Math.floor(clock*240%360)+',100%,60%)':TCOL[clamp(t,0,6)]; // 虹は色相が回る（3D 用）
@@ -257,19 +268,19 @@ function applyC(c,kind,used){const old=CS.tier;
   if(isMallet(kind)&&CS.tier>=5&&pl('togi')){const k=1.15+.1*(pl('togi')-1);puck.vx*=k;puck.vy*=k} // 研ぎ澄まし：白以上でパックが速くなる
 }
 function setC(kind){const C=SC.c;let c=0;const used=[];
-  if(kind==='smash'){c=C.smash*mAt(pl('smashp'));if(pl('smashp'))used.push('smashp')}
+  if(kind==='smash'){c=(C.smash+tanC(pl('tanren')))*mAt(pl('smashp'));if(pl('smashp'))used.push('smashp');if(pl('tanren'))used.push('tanren')}
   else if(isMallet(kind)){c=C[kind];if(pl('kasane')){c*=.5;used.push('kasane')}}
-  else if(kind==='parry'){c=C.parry*mAt(pl('counter'));if(pl('counter'))used.push('counter')}
+  else if(kind==='parry'){c=(C.parry+mikC(pl('mikiri')))*mAt(pl('counter'));if(pl('counter'))used.push('counter');if(pl('mikiri'))used.push('mikiri')}
   else if(kind==='sup')c=C.sup;
   else if(kind==='boost'){c=C.boost*mAt(pl('jumpm'));if(pl('jumpm'))used.push('jumpm')}
   else if(kind==='jump'){c=C.jump*mAt(pl('jumpm'));if(pl('jumpm'))used.push('jumpm')}
   else if(kind==='bump'){c=C.bump*mAt(pl('jumpm'));if(pl('jumpm'))used.push('jumpm')}
   if(kind==='parry'&&pl('kasane')){c=CS.c+c*Math.pow(1.2,pl('kasane')-1);used.push('kasane')} // 気の重ね：パリィは C を置きかえず足す
-  if(pl('gyaku')&&RUN.life<=3){c+=10*pl('gyaku');used.push('gyaku')}
-  if(isMallet(kind)&&pl('renge')){CS.streak++;c+=4*pl('renge')*CS.streak;used.push('renge')}
+  if(pl('gyaku')&&RUN.life<=3){c+=10*pl('gyaku')*fk();used.push('gyaku')}
+  if(isMallet(kind)&&pl('renge')){CS.streak++;c+=4*pl('renge')*CS.streak*fk();used.push('renge')}
   if(CS.pend>0){c+=CS.pend;CS.pend=0;used.push('yoin')}
   if(RUN.nextC>0){c+=RUN.nextC;RUN.nextC=0;used.push('namak')}
-  if(pl('sokoage')){c+=6*pl('sokoage');used.push('sokoage')} // 底上げ：すべての当たりの C +6/Lv（無条件の汎用加算）
+  if(pl('sokoage')){c+=6*pl('sokoage')*fk();used.push('sokoage')} // 底上げ：すべての当たりの C +6/Lv（無条件の汎用加算）
   applyC(c,kind,used)}
 const mKind=sp=>sp>SMASH?'smash':sp<300?'w':sp<700?'m':sp<1100?'s':'f';
 function calcDamage(expl){const T0=SC.tr;let c=CS.c>0?CS.c:SC.c.w;if(expl)c=Math.max(c,SC.explodeMin);
@@ -285,13 +296,14 @@ function calcDamage(expl){const T0=SC.tr;let c=CS.c>0?CS.c:SC.c.w;if(expl)c=Math
   cnt('STUN','stun','#99ddff');cnt('WALL','wall','#aaaaaa');cnt('ITEM','item','#ffcc66');cnt('PARRY','parry','#3399ff');cnt('SMASH','smash','#ff3366');
   if(RUN.breakT>0)add('BREAK',T0.brk,'#66ccff');else if(P[1].stun>0)add('STUNNED',T0.stunNow,'#99ddff');
   d.sum=sum;
-  const raw=1+SC.ral.step*rally;d.rm=Math.min(raw,SC.ral.max+.5*pl('nagaki'));if(pl('nagaki')&&raw>SC.ral.max)d.perks.add('nagaki');
+  const raw=1+SC.ral.step*rally;d.rm=Math.min(raw,SC.ral.max+pl('nagaki'));if(pl('nagaki')&&raw>SC.ral.max)d.perks.add('nagaki');
   d.T=(1+sum)*d.rm; // トリック値 T＝（1＋各種加算）×ラリー倍率（ラリー倍率は最後に掛ける）
   let mm=1;const pm=(n,v,pk)=>{mm*=v;d.mnote.push({n,v});if(pk)d.perks.add(pk)}; // ×系パークは「C を N 倍した」ものとして見せる
   if(pl('amp'))pm('AMP',mAt(pl('amp')),'amp');
   if(pl('shiden')&&CS.tier>=6)pm('紫電',mAt(pl('shiden')),'shiden'); // 紫電：紫以外は ×1.0（罰なし。v1.78〜）
   if(pl('kaihou')&&CS.tier>=7)pm('虹',1.3,'kaihou');
   if(pl('nagaki')&&rally<5)pm('長期戦',.85,'nagaki');
+  if(pl('nenrin')&&RUN.loop>0)pm('年輪',nenK(pl('nenrin')),'nenrin');
   if(RUN.double)pm('×2',2,'giri');
   d.mm=mm;d.cEff=c*mm;d.total=d.cEff*d.T;
   const mn=RUN.hpMax*SC.minPct;if(d.total<mn){d.total=mn;d.min=true}
@@ -317,7 +329,7 @@ function postGoal(d,expl){const r=d.total/RUN.hpMax,col=tierHex(CS.tier);RUN.hpF
   for(const m of [1e3,1e6,1e9,1e12])if(d.total>=m&&(RUN.maxDmg||0)<m){pop(fmtN(m)+' BREAK!',FW/2,MID-220,'#ffee44',34,2,-10);juice(20,.1,1.2,.8,'#ffee44')} // 桁を初めて超えた
   RUN.maxDmg=Math.max(RUN.maxDmg||0,d.total);
   if(pl('kyuki')&&d.total>=RUN.hpMax*.5){RUN.life=Math.min(SC.life.max,RUN.life+1);d.perks.add('kyuki')}
-  if(pl('namak')&&CS.tier<=1)RUN.nextC=30*pl('namak');
+  if(pl('namak')&&CS.tier<=1)RUN.nextC=30*pl('namak')*fk();
   if(pl('yoin'))RUN.carry=CS.c*Math.min(.75,.3+.15*(pl('yoin')-1));
   if(d.kill&&!BOSS.on)addFx('nulldie',P[1].x,P[1].y,1,'','#3dff7a')}
 /* 敵の HP：ザコ 100・強敵 ×1.8（5周目まで ×1.35／周、そのあと ×2.2／周）。HP を買った分は +20% ずつ */
@@ -338,7 +350,7 @@ function startMatch(){RUN.mst=newMst();RUN.double=false;RUN.tele=[];RUN.sc=null;
   RULE.win=RG.hp;RUN.hpMax=hpMaxFor();RUN.hp=RUN.hpMax;RUN.hpShow=RUN.hpMax;RUN.durMax=duraFor();RUN.dur=0;RUN.durFlash=0;applyMods();resetCS();P[0].box.cd=4*(P[0].boxK||1);P[0].items=(RUN.items||[]).slice(0,SLOTS); // アイテム欄は前の試合から持ち越し
   if(st.k!=='boss'&&RG.noItems){const b=P[1].box;b.on=false;b.cd=99;P[1].items=[]} // ザコ・強敵は箱を出さない（毎フレーム 99 に戻す）
   RUN.reached=Math.max(RUN.reached,RUN.stage+1)}
-function newRun(){Object.assign(RUN,{seenE:[],log:[],mst:null,on:true,stage:0,loop:0,wins:0,rwN:0,life:SC.life.max,carry:0,nextC:0,maxDmg:0,items:[],pass:[],lv:{},skills:[],double:false,reached:0,startPerk:null});
+function newRun(){Object.assign(RUN,{gr:{smash:0,parry:0},seenE:[],log:[],mst:null,on:true,stage:0,loop:0,wins:0,rwN:0,life:SC.life.max,carry:0,nextC:0,maxDmg:0,items:[],pass:[],lv:{},skills:[],double:false,reached:0,startPerk:null});
   openPick('start')} // 最初のパークは3系統から1つ選ぶ（v1.81〜）
 /* 次の相手を組み立てる（ボスは固定） */
 function pickEnemy(){const k=STAGES[RUN.stage].k;if(k==='boss'){RUN.E=null;RUN.skills=[];RUN.enemy=null;RUN.epass=[];RUN.elv={};return}
@@ -408,7 +420,7 @@ hit=function(x,y,sp,txt,who=-1,wn=null){
   if(RUN.on&&state==='play'){
     if(wn){if(sp>=200&&clock-CR.wallT>=SC.ccd.wall){CR.wall++;CR.wallT=clock} // 壁に当たった回数（1ラウンド。接触イベントが連射されるのでクールタイムつきで数える）
       if(sp>=300&&CS.c>0&&CS.tr.bank<2){CS.tr.bank++;CS.tr.long=0;addFx('wave',x,y,46,'','#00ffff')}} // バンク：自分の打撃のあとに壁へ当たった
-    else if(who===0){if(sp>=80){const k=mKind(sp);if(k==='smash'&&clock-CR.smashT>=SC.ccd.smash){CR.smash++;CR.smashT=clock}setC(k)}}
+    else if(who===0){if(sp>=80){const k=mKind(sp);if(k==='smash'&&clock-CR.smashT>=SC.ccd.smash){CR.smash++;CR.smashT=clock;if(pl('tanren'))RUN.gr.smash++}setC(k)}}
     else if(who===1){CS.tr.long=0;CS.streak=0;
       if(CS.c>0&&sp>=100&&P[1].stun<=0){
         if(pl('shinshoku'))chipHit(x,y); // 侵食：耐久は溜まらず、その場で微ダメージ
@@ -439,7 +451,7 @@ parryStart=function(i,nx,ny){const r=_parryStart(i,nx,ny);
   return r};
 /* パリィ：時間停止が終わったあと、敵は少し動けない（残心で長く） */
 const _parryFire=parryFire;
-parryFire=function(dx,dy){const i=PAR.who,r=_parryFire(dx,dy);if(RUN.on&&i===0){CR.parry++;setC('parry')}if(RUN.on&&i===0)RUN.home=RG.homeT;if(RUN.on&&i===0)stunE(RG.parStun+.2*(RUN.pass.includes('zan')?(RUN.lv.zan||1):0),RUN.pass.includes('zan')?'zan':null);return r};
+parryFire=function(dx,dy){const i=PAR.who,r=_parryFire(dx,dy);if(RUN.on&&i===0){CR.parry++;if(pl('mikiri'))RUN.gr.parry++;setC('parry')}if(RUN.on&&i===0)RUN.home=RG.homeT;if(RUN.on&&i===0)stunE(RG.parStun+.2*(RUN.pass.includes('zan')?(RUN.lv.zan||1):0),RUN.pass.includes('zan')?'zan':null);return r};
 function stunE(t,pk){CR.stun++;const b=P[1];b.stun=Math.max(b.stun,t);addFx('impact',b.x,b.y,60,'',AURA);if(pk)RUN.pfl[pk]=Math.max(RUN.pfl[pk]||0,.6)}
 /* ジャンプ台は置いた人の相手のゴールへ向けて飛ばす（本体の it.aim） */
 const _place=place;
@@ -470,7 +482,7 @@ update=function(dt){
   if(lt0!==0&&puck.lastTouch===0)RUN.kk=false; // 緩急：自分が打つたびに1回ぶん
   if(RUN.on&&state==='play'&&pl('kankyu')&&!RUN.kk&&puck.lastTouch===0&&py0>MID&&puck.y<=MID&&puck.vy<0&&puck.air===0){RUN.kk=true;const k=1+.12*pl('kankyu');puck.vx*=k;puck.vy*=k;RUN.pfl.kankyu=.6;addFx('wave',puck.x,puck.y,40,'','#ffd35a')}
   if(RUN.on&&state==='play'&&live&&PAR.who<0&&SUP.aim<0&&pl('chiku')&&CS.c>0&&puck.y>MID&&!puck.boom){ // 蓄気：自陣で持つ間、1秒ごとに C がたまる
-    CS.hold+=dt;if(CS.hold>=1){CS.hold-=1;const old=CS.tier;CS.c=CS.c+8*pl('chiku');CS.tier=tierOf(CS.c);CS.pk.add('chiku');if(CS.tier>old)pop('C '+fmtN(CS.c),puck.x,puck.y-52,tierHex(CS.tier),22,1)}}
+    CS.hold+=dt;if(CS.hold>=1){CS.hold-=1;const old=CS.tier;CS.c=CS.c+8*pl('chiku')*fk();CS.tier=tierOf(CS.c);CS.pk.add('chiku');if(CS.tier>old)pop('C '+fmtN(CS.c),puck.x,puck.y-52,tierHex(CS.tier),22,1)}}
   else if(puck.y<=MID)CS.hold=0;
   if(RUN.on&&RUN.steal>0&&state==='play'&&live&&PAR.who<0&&SUP.aim<0)stealTick(dt,lt0);
   if(RUN.on&&par0===0&&lt0!==1&&puck.lastTouch===1&&RUN.pass.includes('tsuki'))stunE(.3*(RUN.lv.tsuki||1),'tsuki'); // つらぬき：パリィ球に当たった敵
@@ -659,6 +671,7 @@ function runReport(){const L=[],T=runTotals(),ls=loopStats();
   L.push('[ROGUE RUN v'+VER+'] '+(RUN.res==='win'?'CLEAR':'GAME OVER')+'  LOOP '+(RUN.loop||0)+'  WIN '+RUN.wins+'  試合 '+RUN.log.length+'  START '+(RUN.startPerk?PASS[RUN.startPerk].n:'-'));
   L.push('合計: 与ダメージ '+num(T.dmg)+' / 最大 '+num(T.max)+' / ショット '+T.shots+' / 自ゴール '+T.goals+' / 被ゴール '+T.lost+' / 壁 '+T.wall+' / パリィ '+T.parry+' / スマッシュ '+T.smash+' / スタン '+T.stun+' / アイテム '+T.item);
   L.push('最終パーク: '+RUN.pass.map(k=>PASS[k].n+(PASS[k].st?'Lv'+(RUN.lv[k]||1):'')).join('・'));
+  {const g=[];if(pl('nenrin'))g.push('年輪 ×'+nenK(pl('nenrin')).toFixed(1));if(pl('tanren'))g.push('鍛錬 スマッシュ'+RUN.gr.smash+'回 C+'+Math.round(tanC(pl('tanren'))));if(pl('mikiri'))g.push('見切り パリィ'+RUN.gr.parry+'回 C+'+Math.round(mikC(pl('mikiri'))));if(g.length)L.push('成長: '+g.join(' / '))}
   L.push('');L.push('## L ごとの最大火力（L, ザコ最大, 強敵最大, 最大(ショット), ザコHP, 強敵HP, 最大÷強敵HP）');
   for(const o of ls)L.push('L'+o.L+', '+num(o.maxZ)+', '+num(o.maxE)+', '+num(o.max)+'('+o.maxKind+'), '+(o.hpZ||'-')+', '+(o.hpE||'-')+', '+(o.hpE?(o.max/o.hpE).toFixed(2):'-'));
   L.push('');L.push('## 試合ごと');let prev='';
@@ -666,7 +679,7 @@ function runReport(){const L=[],T=runTotals(),ls=loopStats();
     L.push('#'+m.no+' L'+m.loop+' '+{zako:'ザコ',elite:'強敵',boss:'NULL'}[m.kind]+' '+m.enemy+' d'+m.d+' PWR'+m.pow+' HP '+m.hpMax+' → '+(m.win?'勝':'負')+'  与ダメ '+num(tot)+' / ライフ '+m.life);
     L.push('  壁'+c.wall+' パリィ'+c.parry+' スマッシュ'+c.smash+' スタン'+c.stun+' アイテム'+c.item+' 自ゴール'+c.goals+' 被ゴール'+c.lost+' 最大ラリー'+c.rallyMax);
     if(m.perks!==prev){L.push('  パーク: '+m.perks);prev=m.perks}
-    for(const x of m.shots.slice().sort((a,b)=>b.dmg-a.dmg).slice(0,6))L.push('  - '+(SHOTN[x.kind]||x.kind)+' C'+num(x.c)+' ×T'+x.T.toFixed(2)+' ＝ '+num(x.dmg)+(x.kill?' K.O.':'')+'  (ラリー'+x.rally+(x.tricks.length?' '+x.tricks.join(' '):'')+(x.perks.length?' | '+x.perks.map(k=>PASS[k]?PASS[k].n:k).join('・'):'')+')');
+    for(const x of m.shots.slice().sort((a,b)=>b.dmg-a.dmg).slice(0,6))L.push('  - '+(SHOTN[x.kind]||x.kind)+(x.T>0?' C'+num(x.c)+' ×T'+x.T.toFixed(2):'（ブレイク・接触の合計）')+' ＝ '+num(x.dmg)+(x.kill?' K.O.':'')+'  (ラリー'+x.rally+(x.tricks.length?' '+x.tricks.join(' '):'')+(x.perks.length?' | '+x.perks.map(k=>PASS[k]?PASS[k].n:k).join('・'):'')+')');
     if(m.shots.length>6)L.push('  （ほか '+(m.shots.length-6)+' 本）')}
   return L.join('\n')}
 function copyText(t,done){const fb=()=>{try{const a=document.createElement('textarea');a.value=t;a.style.cssText='position:fixed;left:0;top:0;opacity:0';document.body.appendChild(a);a.focus();a.select();const ok=document.execCommand('copy');a.remove();done(ok)}catch(e){done(false)}};
@@ -825,6 +838,8 @@ function build(){PN.innerHTML='';REF=[];CUR=PN;
   {const L={bank:'バンク',bank2:'バンク2回〜',post:'ポスト',air:'空中',long:'ロング',stun:'敵スタン/回',wall:'壁に当たる/回',item:'アイテム使用/回',parry:'パリィ/回',smash:'スマッシュ/回',expl:'4秒爆発',stunNow:'敵スタン中のゴール',brk:'GUARD BREAK 中のゴール'};for(const k in SC.tr)row('T '+L[k],()=>SC.tr[k],.01,v=>SC.tr[k]=clamp(Math.round(v*100)/100,0,5))}
   row('今のラウンド：スタン／壁／アイテム',()=>CR.stun+'/'+CR.wall+'/'+CR.item,0,()=>{});
   row('ラリー倍率の伸び／往復',()=>SC.ral.step,.01,v=>SC.ral.step=clamp(Math.round(v*100)/100,0,1));row('ラリー倍率の上限',()=>SC.ral.max,.5,v=>SC.ral.max=clamp(v,1,20));
+  row('＋C 系の周回ごとの伸び',()=>SC.grow.flat,.1,v=>SC.grow.flat=clamp(Math.round(v*10)/10,0,5));row('年輪 1周×Lv の伸び',()=>SC.grow.nen,.05,v=>SC.grow.nen=clamp(Math.round(v*100)/100,0,2));row('鍛錬 1回×Lv の C',()=>SC.grow.tan,.1,v=>SC.grow.tan=clamp(Math.round(v*10)/10,0,20));row('見切り 1回×Lv の C',()=>SC.grow.mik,.5,v=>SC.grow.mik=clamp(v,0,50));
+  row('鍛錬で数えたスマッシュ',()=>RUN.gr.smash,10,v=>RUN.gr.smash=clamp(v,0,9999));row('見切りで数えたパリィ',()=>RUN.gr.parry,5,v=>RUN.gr.parry=clamp(v,0,9999));
   row('最低ダメージ（最大HPの割合）',()=>SC.minPct,.01,v=>SC.minPct=clamp(Math.round(v*100)/100,0,1));row('4秒爆発の最低 C',()=>SC.explodeMin,5,v=>SC.explodeMin=clamp(v,1,500));
   row('HP ザコ',()=>SC.hp.zako,10,v=>SC.hp.zako=clamp(v,10,99999));row('HP 強敵の倍率',()=>SC.hp.elite,.1,v=>SC.hp.elite=clamp(Math.round(v*10)/10,.5,10));row('HP NULL',()=>SC.hp.nullHp,50,v=>SC.hp.nullHp=clamp(v,50,999999));
   row('HP 周回の伸び（〜5周）',()=>SC.hp.g1,.05,v=>SC.hp.g1=clamp(Math.round(v*100)/100,1,5));row('HP 周回の伸び（6周〜）',()=>SC.hp.g2,.1,v=>SC.hp.g2=clamp(Math.round(v*100)/100,1,10));row('伸びが変わる周',()=>SC.hp.gN,1,v=>SC.hp.gN=clamp(v,0,50));
