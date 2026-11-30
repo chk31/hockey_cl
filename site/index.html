@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-title" content="AIR HOCKEY">
 <meta name="theme-color" content="#000000">
 <title>アイテムエアホッケー</title>
-<meta name="version" content="1.86">
+<meta name="version" content="1.87">
 <link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Press+Start+2P&display=swap" rel="stylesheet">
 <style>
 /* VOICE: 80年代ゲームセンターの筐体。ピコピコ、チカチカ
@@ -38,7 +38,7 @@ canvas{position:fixed;left:0;top:0;width:100%;height:100%;display:block} /* 実�
 <script>
 {
 const ui=document.getElementById('ui'),g=ui.getContext('2d'),glc=document.getElementById('gl');
-const VER='1.86'; // バージョン（更新のたびに上げる。タイトル画面の右下に表示）
+const VER='1.87'; // バージョン（更新のたびに上げる。タイトル画面の右下に表示）
 /* 新しい版の確認：起動時とアプリに戻ったときに、キャッシュを使わずに公開中のページの版を読み、新しければタイトル画面で読み込み直す（別のURLにして古いキャッシュを避ける） */
 function verCheck(){try{fetch(location.pathname+'?vc='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/<meta name="version" content="([0-9.]+)">/);
   if(!m||+m[1]<=+VER)return;const go=()=>{const q=new URLSearchParams(location.search);if(q.get('v')===m[1])return;q.set('v',m[1]);location.replace(location.pathname+'?'+q)};
@@ -229,9 +229,9 @@ function build3D(){
   boostTex.repeat.set(1,1.8);
   // ポスト処理：低解像度化＋輪郭線＋ディザで減色
   rt=new THREE.WebGLRenderTarget(4,4,{minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter});
-  post=new THREE.ShaderMaterial({uniforms:{t:{value:rt.texture},lo:{value:new THREE.Vector2(4,4)},slow:{value:0},flash:{value:0},ab:{value:0},fc:{value:new THREE.Vector3(1,1,1)}},
+  post=new THREE.ShaderMaterial({uniforms:{t:{value:rt.texture},lo:{value:new THREE.Vector2(4,4)},slow:{value:0},flash:{value:0},ab:{value:0},fc:{value:new THREE.Vector3(1,1,1)},fr:{value:new THREE.Vector4(0,0,1,1)},fo:{value:1}},
     vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
-    fragmentShader:`precision highp float;uniform sampler2D t;uniform vec2 lo;uniform float slow,flash,ab;uniform vec3 fc;varying vec2 vUv;
+    fragmentShader:`precision highp float;uniform sampler2D t;uniform vec2 lo;uniform float slow,flash,ab,fo;uniform vec3 fc;uniform vec4 fr;varying vec2 vUv;
     float b2(vec2 a){a=floor(a);return fract(dot(a,vec2(.5,a.y*.75)));}
     float b4(vec2 a){return b2(.5*a)*.25+b2(a);}
     void main(){
@@ -241,7 +241,8 @@ function build3D(){
       float n1=dot(texture2D(t,uv+vec2(d.x,0.)).rgb,k),n2=dot(texture2D(t,uv-vec2(d.x,0.)).rgb,k),n3=dot(texture2D(t,uv+vec2(0.,d.y)).rgb,k),n4=dot(texture2D(t,uv-vec2(0.,d.y)).rgb,k);
       float line=step(.3,max(max(n1,n2),max(n3,n4))-l);
       c=mix(c,vec3(l),slow*.6)*(1.-slow*.3);
-      c=mix(c,fc,flash);
+      float inF=step(fr.x,vUv.x)*step(vUv.x,fr.z)*step(fr.y,vUv.y)*step(vUv.y,fr.w); // fr＝盤面の範囲。外側のフラッシュは fo 倍（PC は控えめ）
+      c=mix(c,fc,flash*mix(fo,1.,inF));
       float n=3.;c=clamp(floor(c*n+b4(px)),0.,n)/n;
       gl_FragColor=vec4(mix(c,vec3(0.),line*.85),1.);
     }`,depthTest:false,depthWrite:false});
@@ -291,6 +292,10 @@ function applyTheme(){
 /* 表示サイズの測定。iOSのホーム画面起動では、縦向きで起動すると高さがステータスバー分だけ短く報告されたままになる
    （回転すると直る）既知の不具合があるので、画面いっぱいに出ているときは端末の画面サイズを使う */
 const IS_PC=!(navigator.maxTouchPoints>0)&&!('ontouchstart' in window)&&!!(window.matchMedia&&matchMedia('(pointer:fine)').matches); // PC のブラウザ
+let PC_LAND=false;try{PC_LAND=localStorage.getItem('ah_view')==='land'}catch(e){} // PC：横画面を選んだか（タイトルのボタンで切り替え）
+const LAND_ST={play:1,goal:1,pause:1}; // PC の横画面は試合中だけ（メニュー・結果は縦のまま）
+const wantRot=(w,h)=>w>h&&(!IS_PC||(PC_LAND&&!!LAND_ST[state]));
+const UPR=()=>IS_PC&&rot; // PC の横画面：文字を画面に対してまっすぐに
 function measure(){
   let w=innerWidth,h=innerHeight;const vv=window.visualViewport;if(vv){w=Math.max(w,Math.round(vv.width));h=Math.max(h,Math.round(vv.height))}
   if(navigator.standalone===true&&screen.width&&screen.height){const a=Math.max(screen.width,screen.height),b=Math.min(screen.width,screen.height),land=w>h,fw=land?a:b,fh=land?b:a;
@@ -300,7 +305,7 @@ function measure(){
 function resize(){
   dpr=Math.min(devicePixelRatio||1,2);
   [W,H]=measure();for(const c of [ui,glc]){c.style.width=W+'px';c.style.height=H+'px'}const rc=ui.getBoundingClientRect();VX=rc.left;VY=rc.top;
-  ui.width=W*dpr;ui.height=H*dpr;rot=W>H&&!IS_PC; // PC（マウス・タッチなし）のブラウザは横長の窓でも縦画面
+  ui.width=W*dpr;ui.height=H*dpr;rot=wantRot(W,H); // PC（マウス・タッチなし）は選んだ向き（初期は縦）
   // safe-area（ホームインジケータ・ノッチ）分だけ内側に収める。3Dカメラと合わせるため左右・上下は対称に取る
   let ix=0,iy=0;try{const c=getComputedStyle(document.getElementById('sa'));ix=Math.max(parseFloat(c.paddingLeft)||0,parseFloat(c.paddingRight)||0);iy=Math.max(parseFloat(c.paddingTop)||0,parseFloat(c.paddingBottom)||0)}catch(e){}
   const AW=Math.max(100,W-2*ix),AH=Math.max(100,H-2*iy);
@@ -309,6 +314,7 @@ function resize(){
   if(!has3D)return;
   R3.setPixelRatio(dpr);R3.setSize(W,H,false);
   const lw=Math.ceil(W/PX),lh=Math.ceil(H/PX);rt.setSize(lw,lh);post.uniforms.lo.value.set(lw,lh);
+  {const fw=(rot?TL:FW)*S,fh=(rot?FW:TL)*S;post.uniforms.fr.value.set(OX/W,1-(OY+fh)/H,(OX+fw)/W,1-OY/H);post.uniforms.fo.value=IS_PC?.15:1}
   cam.aspect=W/H;cam.updateProjectionMatrix();
   camH=H/(S*2*Math.tan(Math.PI/8));cam.position.set(0,camH,0);const fu=viewFlip?-1:1;cam.up.set(rot?fu:0,0,rot?0:-fu);cam.lookAt(0,0,0);
 }
@@ -1109,6 +1115,12 @@ const fsOn=()=>document.fullscreenElement||document.webkitFullscreenElement;
 const fsAvail=()=>!standalone()&&!fsOn()&&(document.fullscreenEnabled||document.webkitFullscreenEnabled);
 function fsHit(x,y){if(state!=='title'||!fsAvail())return false;const l=local(0,x,y);return inR(l,{x:FSB.x-10,y:FSB.y-10,w:FSB.w+20,h:FSB.h+20})}
 function goFS(){const el=document.documentElement;try{const r=el.requestFullscreen?el.requestFullscreen():el.webkitRequestFullscreen&&el.webkitRequestFullscreen();if(r&&r.catch)r.catch(()=>{})}catch(e){}}
+const VWB=()=>fsAvail()?{x:FSB.x-62,y:FSB.y,w:44,h:44}:FSB; // PC：縦／横の切り替え
+function vwHit(x,y){if(state!=='title'||!IS_PC)return false;const l=local(0,x,y),r=VWB();return inR(l,{x:r.x-8,y:r.y-8,w:r.w+16,h:r.h+16})}
+function vwToggle(){PC_LAND=!PC_LAND;try{localStorage.setItem('ah_view',PC_LAND?'land':'port')}catch(e){}beep(PC_LAND?880:660,.05)}
+function drawVW(){if(!IS_PC)return;frame(0,()=>{const r=VWB(),cx=r.x+r.w/2,cy=r.y+r.h/2,c=blink(1)?'#fff':'#aaa',w=PC_LAND?40:24,h=PC_LAND?24:40; // 今の向きの画面の形
+  for(const [col,o] of [['#000',2],[c,0]]){g.fillStyle=col;g.fillRect(cx-w/2-o,cy-h/2-o,w+2*o,4+2*o);g.fillRect(cx-w/2-o,cy+h/2-4-o,w+2*o,4+2*o);g.fillRect(cx-w/2-o,cy-h/2-o,4+2*o,h+2*o);g.fillRect(cx+w/2-4-o,cy-h/2-o,4+2*o,h+2*o)}
+  g.fillStyle=c;g.fillRect(cx-3,cy-3,6,6)})}
 function drawFS(){if(!fsAvail())return;frame(0,()=>{const {x,y,w,h}=FSB,c=blink(1)?'#fff':'#aaa',L=14,T=5;
   for(const [sx,sy] of [[0,0],[1,0],[0,1],[1,1]]){const cx=x+sx*w,cy=y+sy*h;for(const [col,o] of [['#000',2],[c,0]]){g.fillStyle=col;
     g.fillRect(cx-(sx?L:0)-o,cy-(sy?T:0)-o,L+2*o,T+2*o);g.fillRect(cx-(sx?T:0)-o,cy-(sy?L:0)-o,T+2*o,L+2*o)}}})}
@@ -1135,7 +1147,7 @@ function drawPause(){
 function drawPauseBtn(p){ // ‖ アイコン（文字なし）
   if(!mine(p.i)||(state!=='play'&&state!=='pause'))return;
   const {x,y,w,h}=PZB,on=state==='pause';pbox(x,y,w,h,on?YEL:'#666');
-  for(const bx of [x+13,x+25]){g.fillStyle='#000';g.fillRect(bx-2,y+10,10,h-20);g.fillStyle=on?YEL:'#fff';g.fillRect(bx,y+12,6,h-24)}
+  uprAt(x+w/2,y+h/2,()=>{for(const bx of [x+13,x+25]){g.fillStyle='#000';g.fillRect(bx-2,y+10,10,h-20);g.fillStyle=on?YEL:'#fff';g.fillRect(bx,y+12,6,h-24)}})
 }
 
 /* ================= 開発者画面（DEV）：FX STYLE × FX COLOR × FX LEVEL ごとのエフェクトの見え方を確認 =================
@@ -1234,7 +1246,7 @@ let DIAG=false,diagT=0,diagP=null; // 隠し診断表示：タイトルの AIR H
 function pdown(id,x,y){
   if(state==='title'&&!rctx){const l=local(0,x,y);if(Math.abs(l.u-FW/2)<180&&Math.abs(l.v-(TY0+58))<34)diagT=performance.now()}
   if(rctx&&state!=='play'&&state!=='goal'&&state!=='over')return;
-  if(state==='title'){const l=local(0,x,y);if(fsHit(x,y))return;if(inR(l,HOWB)){beep(880,.05);setTimeout(()=>{location.href='howto.html'},80);return}for(const b of BTN){const by=btnY(b);if(l.u>b.x&&l.u<b.x+b.w&&l.v>by&&l.v<by+BH){if(b.m==='opt'){state='options';beep(660,.05)}else if(b.m==='net'){if(window.Peer){state='lobby';LOB.sub='menu';beep(660,.05)}else{beep(150,.12)}}else if(b.m==='boss'){BOSS.on=false;bossStart()}else{bossOff();start(b.m,b.l)}return}}return}
+  if(state==='title'){const l=local(0,x,y);if(vwHit(x,y)){vwToggle();return}if(fsHit(x,y))return;if(inR(l,HOWB)){beep(880,.05);setTimeout(()=>{location.href='howto.html'},80);return}for(const b of BTN){const by=btnY(b);if(l.u>b.x&&l.u<b.x+b.w&&l.v>by&&l.v<by+BH){if(b.m==='opt'){state='options';beep(660,.05)}else if(b.m==='net'){if(window.Peer){state='lobby';LOB.sub='menu';beep(660,.05)}else{beep(150,.12)}}else if(b.m==='boss'){BOSS.on=false;bossStart()}else{bossOff();start(b.m,b.l)}return}}return}
   if(state==='options'){optTap(local(0,x,y),id);return}
   if(state==='dev'){devTap(local(0,x,y));return}
   if(state==='over'&&BOSS.on){bossOverTap(local(0,x,y));return}
@@ -1478,6 +1490,11 @@ function update(dt){
 const blink=(hz=4)=>Math.floor(clock*hz)%2===0;
 function sq(x,y,s,c){g.fillStyle=c;g.fillRect(snap(x,3)-s/2,snap(y,3)-s/2,s,s)}
 function ptext(t,x,y,size,fill,font=PIX,align='center'){
+  {const th=uprTh();if(Math.abs(th)>.01){g.save();g.translate(x,y);g.rotate(th);ptx(t,0,0,size,fill,font,align);g.restore();return}}
+  ptx(t,x,y,size,fill,font,align)}
+function uprAt(cx,cy,fn){const th=uprTh();if(!th){fn();return}g.save();g.translate(cx,cy);g.rotate(th);g.translate(-cx,-cy);fn();g.restore()} // PC の横画面：絵を画面に対してまっすぐに
+function uprTh(){if(!UPR())return 0;const m=g.getTransform();return -Math.round(Math.atan2(m.b,m.a)/(Math.PI/2))*(Math.PI/2)}
+function ptx(t,x,y,size,fill,font,align){
   g.font=`${size}px ${font}`;g.textAlign=align;g.textBaseline='middle';
   const o=Math.max(2,Math.round(size/8));g.fillStyle='#000';
   for(const [a,b] of [[-o,0],[o,0],[0,-o],[0,o],[-o,-o],[o,o],[-o,o],[o,-o],[o,o*2],[0,o*2]])g.fillText(t,x+a,y+b);
@@ -2030,7 +2047,7 @@ function drawUI(){
         else{ptext('CPU',b.x+b.w/2,y+26,16,'#fff');for(let k=0;k<3;k++){const px=b.x+b.w/2+(k-1)*22;g.fillStyle='#000';g.fillRect(px-8,y+46,16,12);g.fillStyle=k<=b.l?[YEL,'#ffaa00','#ff0055'][b.l]:'#333';g.fillRect(px-6,y+48,12,8)}}});
     });
     frame(1,()=>{pbox(36,TY0+110,FW-72,120,COL[1]);ptext('AIR HOCKEY',FW/2,TY0+172,34,YEL)});
-    drawFS();
+    drawFS();drawVW();
     if(NET.disc>0&&blink(3))frame(0,()=>ptext(NET.discMsg||'DISCONNECTED',FW/2,TY0-36,NET.discMsg?16:18,'#ff0055'));
   }else if(state==='lobby'){drawLobby();
   }else if(state==='pause'){drawPause();
@@ -2126,7 +2143,7 @@ function bossOverTap(l){const B=BOSS;if(overT<1)return;
 function drawAll(){drawUI();if(DIAG)drawDiag()}
 let last=performance.now();
 function loop(t){
-  {const [w,h]=measure();if(w!==W||h!==H)resize()} // 表示サイズが変わっていたら即座に測り直す（タッチ位置のずれ防止）
+  {const [w,h]=measure();if(w!==W||h!==H||wantRot(w,h)!==rot)resize()} // 表示サイズが変わっていたら即座に測り直す（タッチ位置のずれ防止）
   const dt=Math.min(.033,Math.max(.001,(t-last)/1000));last=t;
   try{if(hitstop>0){hitstop-=dt;clock+=dt*.2;for(const f of fx)if(f.k==='stop')f.t+=dt}else update(dt);shake*=Math.exp(-dt*9);ab=Math.max(0,ab-dt*4);railFlash=Math.max(0,railFlash-dt);rallyPop=Math.max(0,rallyPop-dt);{const k=Math.exp(-dt/pdTau());PD.x*=k;PD.y*=k;if(mode!=='online'||NET.noPD){PD.x=PD.y=0}const sx=puck.x,sy=puck.y;puck.x+=PD.x;puck.y+=PD.y;try{if(has3D)render3D();drawAll()}finally{puck.x=sx;puck.y=sy}}hostFlush()}catch(err){console.error(err)}
   requestAnimationFrame(loop);
