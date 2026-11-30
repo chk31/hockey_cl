@@ -163,7 +163,8 @@ let SB_FREEZE=false,SB_SLOW=false;
 
 /* ---- 本体の値の準備 ---- */
 Object.assign(BOSSC,{hp:RG.boss.hp,lives:RG.boss.lives,ph2:RG.boss.ph2,ph3:RG.boss.ph3,par2:1,parDelay:0}); // パリィ球のゴールも1点、パリィ後の止め方は下の parStun（全部の敵で同じ）
-RULE.win=RG.hp;RULE.pst=false; // パリィ後の敵の止め方はローグ版の parStun を使う
+RULE.win=RG.hp;RULE.pst=false;RULE.multi=false; // パック2つ・ノンストップはローグ版では使わない
+ // パリィ後の敵の止め方はローグ版の parStun を使う
 
 RULE.hold=(side,h)=>RUN.on&&side===1&&pl('jitan')?Math.min(h,jitanS(pl('jitan'))):h;
 const best=()=>{try{return JSON.parse(localStorage.getItem('ah_rogue')||'{}')}catch(e){return {}}};
