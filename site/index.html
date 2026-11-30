@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-title" content="AIR HOCKEY">
 <meta name="theme-color" content="#000000">
 <title>アイテムエアホッケー</title>
-<meta name="version" content="1.85">
+<meta name="version" content="1.86">
 <link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Press+Start+2P&display=swap" rel="stylesheet">
 <style>
 /* VOICE: 80年代ゲームセンターの筐体。ピコピコ、チカチカ
@@ -38,7 +38,7 @@ canvas{position:fixed;left:0;top:0;width:100%;height:100%;display:block} /* 実�
 <script>
 {
 const ui=document.getElementById('ui'),g=ui.getContext('2d'),glc=document.getElementById('gl');
-const VER='1.85'; // バージョン（更新のたびに上げる。タイトル画面の右下に表示）
+const VER='1.86'; // バージョン（更新のたびに上げる。タイトル画面の右下に表示）
 /* 新しい版の確認：起動時とアプリに戻ったときに、キャッシュを使わずに公開中のページの版を読み、新しければタイトル画面で読み込み直す（別のURLにして古いキャッシュを避ける） */
 function verCheck(){try{fetch(location.pathname+'?vc='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/<meta name="version" content="([0-9.]+)">/);
   if(!m||+m[1]<=+VER)return;const go=()=>{const q=new URLSearchParams(location.search);if(q.get('v')===m[1])return;q.set('v',m[1]);location.replace(location.pathname+'?'+q)};
@@ -47,7 +47,7 @@ setTimeout(verCheck,1500);document.addEventListener('visibilitychange',()=>{if(!
 const FW=600,TRAY=110,GUT=48,FL=1000,TL=FL+2*TRAY+2*GUT,FY0=GUT+TRAY,FY1=FY0+FL,MID=FY0+FL/2,GW=220,PR=26,MR=40,MAXV=1680,WIN=7; // MAXV＝パックの最高速（v1.37 で旧ゲームスピード0.8倍を基準＝100%に。パックの速さの値はすべて旧値の0.8倍）
 /* 差し込み口（ローグライク版 rogue/rogue.js が書き換える。本体だけなら初期値のまま＝今と同じ動き）
    RULE.win＝勝ちの点数。プレイヤーごと：P[i].mr＝マレットの半径、P[i].hm＝打ったパックの速さの倍率、P[i].boxK＝箱の出る間隔の倍率、P[i].lifeK＝置いた物の持続の倍率、P[i].parK＝パリィ受付の倍率、P[i].iw＝アイテムの出やすさ。WB.t＝上のゴールを左右に広げる幅。SLOTS＝アイテム欄の数。置いた物の it.aim＝ジャンプ台が相手のゴールへ向けて飛ばす。P[1].parFrz＝パリィの停止中に CPU を完全に止める */
-const RULE={win:WIN,ev:null,hold:null,reach:0,cpu:null}; // reach＝CPU が中央線を越えられる幅（ローグ版の強敵の技）／cpu＝CPU の狙いを決めたあとに呼ぶ差し込み口 // ev＝差し込み口：ジャンプ台・加速床にパックが触れたとき ev('jump'|'boost', 置物) を呼ぶ（ローグ版の得点計算用）
+const RULE={win:WIN,ev:null,hold:null,reach:0,cpu:null,pst:true}; // pst＝パリィ中〜シュート後の相手スタン（ローグ版は独自のスタンを使うので切る） // reach＝CPU が中央線を越えられる幅（ローグ版の強敵の技）／cpu＝CPU の狙いを決めたあとに呼ぶ差し込み口 // ev＝差し込み口：ジャンプ台・加速床にパックが触れたとき ev('jump'|'boost', 置物) を呼ぶ（ローグ版の得点計算用）
 const mrOf=i=>P[i]&&P[i].mr||MR;
 const COL=['#ff0055','#00aaff'],DEEP=['#aa0000','#0055aa'],INK='#000',YEL='#ffff00',PX=3;
 const PIX='"Press Start 2P",monospace',DOT='"DotGothic16",monospace';
@@ -290,6 +290,7 @@ function applyTheme(){
 /* ================= 画面とタッチ座標 ================= */
 /* 表示サイズの測定。iOSのホーム画面起動では、縦向きで起動すると高さがステータスバー分だけ短く報告されたままになる
    （回転すると直る）既知の不具合があるので、画面いっぱいに出ているときは端末の画面サイズを使う */
+const IS_PC=!(navigator.maxTouchPoints>0)&&!('ontouchstart' in window)&&!!(window.matchMedia&&matchMedia('(pointer:fine)').matches); // PC のブラウザ
 function measure(){
   let w=innerWidth,h=innerHeight;const vv=window.visualViewport;if(vv){w=Math.max(w,Math.round(vv.width));h=Math.max(h,Math.round(vv.height))}
   if(navigator.standalone===true&&screen.width&&screen.height){const a=Math.max(screen.width,screen.height),b=Math.min(screen.width,screen.height),land=w>h,fw=land?a:b,fh=land?b:a;
@@ -299,7 +300,7 @@ function measure(){
 function resize(){
   dpr=Math.min(devicePixelRatio||1,2);
   [W,H]=measure();for(const c of [ui,glc]){c.style.width=W+'px';c.style.height=H+'px'}const rc=ui.getBoundingClientRect();VX=rc.left;VY=rc.top;
-  ui.width=W*dpr;ui.height=H*dpr;rot=W>H;
+  ui.width=W*dpr;ui.height=H*dpr;rot=W>H&&!IS_PC; // PC（マウス・タッチなし）のブラウザは横長の窓でも縦画面
   // safe-area（ホームインジケータ・ノッチ）分だけ内側に収める。3Dカメラと合わせるため左右・上下は対称に取る
   let ix=0,iy=0;try{const c=getComputedStyle(document.getElementById('sa'));ix=Math.max(parseFloat(c.paddingLeft)||0,parseFloat(c.paddingRight)||0);iy=Math.max(parseFloat(c.paddingTop)||0,parseFloat(c.paddingBottom)||0)}catch(e){}
   const AW=Math.max(100,W-2*ix),AH=Math.max(100,H-2*iy);
@@ -475,10 +476,12 @@ let SUP={aim:-1,t:0,dx:0,dy:-1};
 function superOn(i,slot){const p=P[i];if(p.items[slot]!=='super')return;
   if(p.pw){flashSlot(p,'#666',.3,slot);beep(150,.1,'square',.06);return} // もう強化中
   p.items.splice(slot,1);p.pw=true;addFx('wave',p.x,p.y,110,'',AURA);sfx('pwr')}
-function superTrigger(i){if(gFwd('super',[i]))return;SUP.aim=i;SUP.t=SUP_AIM;SUP.dx=0;SUP.dy=fwd(i);puck.vx=puck.vy=0;puck.sup=-1;
+function superTrigger(i){if(gFwd('super',[i]))return;{const o=P[1-i];o.pst0=o.stun;if(RULE.pst)o.stun=Math.max(o.stun,SUP_AIM+PARC.sst)} // 相手は狙っている間から動けない
+  SUP.aim=i;SUP.t=SUP_AIM;SUP.dx=0;SUP.dy=fwd(i);puck.vx=puck.vy=0;puck.sup=-1;
   addFx('wave',puck.x,puck.y,130,'',AURA);juice(8,0,.6,.15,AURA);sfx('charge')}
 function superAimDir(i){const p=P[i];if(p.ptr==null||p.fx==null)return null;const dx=puck.x-p.fx,dy=puck.y-p.fy,d=Math.hypot(dx,dy);return d<20?null:{dx:dx/d,dy:dy/d}} // 指からパックへの向き＝引っ張りの逆
-function superFire(){const i=SUP.aim;if(i<0)return;puck.lastTouch=i;const a=superAimDir(i)||{dx:SUP.dx,dy:SUP.dy};SUP.aim=-1;P[i].pw=false;
+function superFire(){const i=SUP.aim;if(i<0)return;if(RULE.pst){const o=P[1-i];o.stun=Math.max(o.pst0||0,PARC.sst);o.pst0=0} // 打って PARC.sst 秒後まで（開発者設定 SUPER STUN。オンラインはホストの値）
+  puck.lastTouch=i;const a=superAimDir(i)||{dx:SUP.dx,dy:SUP.dy};SUP.aim=-1;P[i].pw=false;
   puck.vx=a.dx*SUP_SP;puck.vy=a.dy*SUP_SP;puck.boostT=1.125;puck.sup=i;puck.supT=2.5;puck.land=0;
   addFx('speed',puck.x,puck.y,1);addFx('impact',puck.x,puck.y,90,'',AURA);juice(14,.06,.9,.25,AURA);sfx('sfire',puck.x)}
 function stunP(i){const p=P[i];if(gFwd('stun',[i])){p.stun=STUN;return}p.stun=STUN;addFx('impact',p.x,p.y,80,'',AURA);addFx('wave',p.x,p.y,100,'',AURA);juice(10,.05,.6,.2,AURA);sfx('stun',p.x)}
@@ -488,31 +491,34 @@ function superClear(){for(const p of P){p.pw=false;p.stun=0}SUP.aim=-1;puck.sup=
    弾いたパックには、パリィした側のフィールドの色のオーラ（縁取りのグラデーション）。スーパーシュートのパックもパリィで返せる（スタンしない） */
 const PAR_A0=.45,PAR_AT=.275; // パリィの発射：目標速度の 0.45 倍から 0.22 秒で加速
 /* パリィの受付時間と止まる時間（秒）。開発者画面で変更でき、端末に保存。実時間で数えるのでゲームスピードとは独立。オンラインはホストの値 */
-const PARC_DEF={w:.1,t:1,s:800},PARC=Object.assign({},PARC_DEF); // w＝受付時間 t＝止まる時間 s＝パリィできるパックの速さの下限
-try{const v=JSON.parse(localStorage.getItem('ah_parry5')||'{}');if(v.w>=.01&&v.w<=.3)PARC.w=v.w;if(v.t>=.1&&v.t<=2)PARC.t=v.t;if(v.s>=300&&v.s<=1600)PARC.s=v.s}catch(e){} // 初期値を変えたので保存キーを新しくした（v1.33 以前の保存値は使わない）
+const PARC_DEF={w:.1,t:1,s:800,st:.2,sst:.3},PARC=Object.assign({},PARC_DEF); // w＝受付時間 t＝止まる時間 s＝パリィできるパックの速さの下限
+try{const v=JSON.parse(localStorage.getItem('ah_parry5')||'{}');if(v.w>=.01&&v.w<=.3)PARC.w=v.w;if(v.t>=.1&&v.t<=2)PARC.t=v.t;if(v.s>=300&&v.s<=1600)PARC.s=v.s;if(v.st>=0&&v.st<=2)PARC.st=v.st;if(v.sst>=0&&v.sst<=2)PARC.sst=v.sst}catch(e){} // 初期値を変えたので保存キーを新しくした（v1.33 以前の保存値は使わない）
 function saveParry(){try{localStorage.setItem('ah_parry5',JSON.stringify(PARC))}catch(e){}}
-function setParry(k,v){PARC[k]=k==='w'?clamp(Math.round(v*200)/200,.01,.3):k==='s'?clamp(Math.round(v/100)*100,300,1600):clamp(Math.round(v*20)/20,.1,2);saveParry()}
+function setParry(k,v){PARC[k]=k==='st'||k==='sst'?clamp(Math.round(v*20)/20,0,2):k==='w'?clamp(Math.round(v*200)/200,.01,.3):k==='s'?clamp(Math.round(v/100)*100,300,1600):clamp(Math.round(v*20)/20,.1,2);saveParry()}
 let PAR={who:-1,t:0,dx:0,dy:-1,sp:2160};
+const PCF=()=>NET.role==='guest'&&mode==='online'&&NET.pc?NET.pc:PARC; // オンラインのゲストはホストのパリィ設定を使う
 function canParry(p){if(state!=='play'||p.pw||p.stun>0||p.ptr!=null||!p.relT||(mode==='cpu'&&p.i===1))return false;
-  if(puck.lastTouch===p.i||Math.hypot(puck.vx,puck.vy)<PARC.s)return false; // 直前に触ったのが自分なら不可／遅いパックは不可
-  return (hnow()-p.relT)/1000<=PARC.w*(p.parK||1)+(p.relRemote?.03:0)} // ゲストは届く揺れぶん少しだけ広く
+  if(puck.lastTouch===p.i||Math.hypot(puck.vx,puck.vy)<PCF().s)return false; // 直前に触ったのが自分なら不可／遅いパックは不可
+  return (hnow()-p.relT)/1000<=PCF().w*(p.parK||1)+(p.relRemote?.03:0)} // ゲストは届く揺れぶん少しだけ広く
 /* パリィを狙ったらしいが早く離しすぎたとき（受付時間を過ぎてから EARLY_W 秒以内。受付時間の設定を変えても同じ幅で出る）：「ブッブー」と EARLY の表示で知らせる */
 const EARLY_W=.3;
 function parryEarly(p){if(state!=='play'||p.pw||p.stun>0||p.ptr!=null||!p.relT||(mode==='cpu'&&p.i===1))return false;
-  if(puck.lastTouch===p.i||Math.hypot(puck.vx,puck.vy)<PARC.s)return false;
-  const age=(hnow()-p.relT)/1000,w=PARC.w*(p.parK||1)+(p.relRemote?.03:0);return age>w&&age<=w+EARLY_W}
+  if(puck.lastTouch===p.i||Math.hypot(puck.vx,puck.vy)<PCF().s)return false;
+  const age=(hnow()-p.relT)/1000,w=PCF().w*(p.parK||1)+(p.relRemote?.03:0);return age>w&&age<=w+EARLY_W}
 function earlyCue(p){p.relT=0;addFx('early',p.x,p.y,1,'','#b8b8c8');sfx('early',p.x)}
 function parryStart(i,nx,ny){
   if(gFwd('parry',[i,nx,ny]))return;
   const sp0=Math.hypot(puck.vx,puck.vy),vn=puck.vx*nx+puck.vy*ny;let rx=puck.vx-2*vn*nx,ry=puck.vy-2*vn*ny,rl=Math.hypot(rx,ry); // 普通に跳ね返った向き（スワイプしなかったとき用）
   if(rl<1){rx=nx;ry=ny;rl=1}
   if(BOSS.on&&i===0)BOSS.parries++;
+  {const o=P[1-i];o.pst0=o.stun;if(RULE.pst)o.stun=Math.max(o.stun,PARC.t+PARC.st)} // 相手はパリィの時間停止中から動けない
   PAR={who:i,t:PARC.t,T:PARC.t,dx:rx/rl,dy:ry/rl,sp:clamp(sp0*1.2,1728,2080)};
   puck.vx=puck.vy=0;puck.sup=-1;puck.par=-1;P[i].relT=0;
   addFx('wave',puck.x,puck.y,140,'',COL[i]);addFx('impact',puck.x,puck.y,70,'',COL[i]);juice(10,0,.8,.35,COL[i]);
   sfx('parry')} // キュイーン：上がっていくうなり＋高い余韻
 function parryFire(dx,dy){const i=PAR.who;if(i<0)return;if(BOSS.on&&i===0)BOSS.delay=BOSSC.parDelay; // ボス戦：時間停止が終わってから0.5秒、ボスは動けない
   puck.lastTouch=i;const l=Math.hypot(dx,dy)||1;PAR.who=-1;
+  if(RULE.pst){const o=P[1-i];o.stun=Math.max(o.pst0||0,PARC.st);o.pst0=0} // シュートのあと PARC.st 秒（開発者設定 PARRY STUN。オンラインはホストの値）
   puck.vx=dx/l*PAR.sp*PAR_A0;puck.vy=dy/l*PAR.sp*PAR_A0;puck.paV=PAR.sp;puck.paT=puck.paT0=PAR_AT;puck.boostT=1.125;puck.par=i;puck.parT=2;puck.land=0;
   {const f=addFx('speed',puck.x,puck.y,1);if(f){f.nx=dx/l;f.ny=dy/l}}addFx('impact',puck.x,puck.y,90,'',COL[i]);juice(14,.05,.9,.2,COL[i]);sfx('pfire',puck.x)}
 function serve(side){hostRevoke();live=false;puck.boom=false;puck.paT=0;puck.sup=-1;puck.par=-1;puck.lastTouch=-1;PAR.who=-1;puck.hold=0;puck.side=side;puck.x=FW/2;puck.y=side===0?MID+170:MID-170;puck.vx=puck.vy=0;puck.air=0;puck.trail=[]}
@@ -763,7 +769,7 @@ const TURN_STATIC=[
 const PEER_CONFIG={debug:1,config:{iceServers:[{urls:'stun:stun.l.google.com:19302'}].concat(TURN_STATIC)}}; // TURN_CFG を設定した場合は、取得した分を後から足す
 if(RELAY_ONLY)PEER_CONFIG.config.iceTransportPolicy='relay';
 try{const q=new URLSearchParams(location.search).get('ps');if(q){const [h,pt]=q.split(':');Object.assign(PEER_CONFIG,{host:h,port:+pt||9000,path:'/',secure:false})}}catch(e){} // 開発用：?ps=localhost:9000 で自前のPeerServer
-const PV=8,PREFIX='aihockey-',DMIN=25,DMAX=120,SNAP_MS=15,TIMEOUT=3000;
+const PV=9,PREFIX='aihockey-',DMIN=25,DMAX=120,SNAP_MS=15,TIMEOUT=3000;
 let viewFlip=false,noFwd=false,rctx=false;
 const NET={ycd:0,adv:false,gjump:null,pown:0,pg:0,gg:0,gpk:null,gseq:0,gq:0,turn:0,path:'',role:null,peer:null,ev:null,st:null,gp:null,open:false,code:'',fxq:[],evq:[],snaps:[],applied:null,off:null,lastRx:0,lastSnap:0,lastPing:0,rtt:-1,ptrs:new Map(),myPtr:null,dly:60,jit:10,gap:17,lastHt:0,seq:0,rseq:new Map(),disc:0,cto:0};
 const LOB={sub:'menu',input:'',err:0,busy:false};
@@ -828,7 +834,7 @@ function onOpen(){
   if(NET.open)return;NET.open=true;NET.lastRx=hnow();clearTimeout(NET.cto);LOB.busy=false;send({t:'th',st:TH.st,fx:TH.fx});
   if(NET.role==='host'){hostBegin()}else{LOB.sub='ready';_seq([988,1319],.07)}
 }
-function hostBegin(){noFwd=true;try{clearMatch();start('online')}finally{noFwd=false}setFlip(false);send({t:'start'})}
+function hostBegin(){noFwd=true;try{clearMatch();start('online')}finally{noFwd=false}setFlip(false);send({t:'start',pc:Object.assign({},PARC)})} // pc＝ホストのパリィ設定（ゲストはこれを使う）
 function hostOpen(){
   netReset();NET.role='host';LOB.sub='host';LOB.err=0;LOB.busy=true;
   NET.code=String(Math.floor(1000+Math.random()*9000));
@@ -890,7 +896,7 @@ function rx(d){
   }
   // ゲスト
   switch(d.t){
-  case 'start':clearMatch();mode='online';P=[mk(0),mk(1)];state='play';live=false;setFlip(true);_seq([523,659,784,1047,0,784,1047],.08);break;
+  case 'start':NET.pc=d.pc||null;clearMatch();mode='online';P=[mk(0),mk(1)];state='play';live=false;setFlip(true);_seq([523,659,784,1047,0,784,1047],.08);break;
   case 'lobby':if(mode==='online')toLobby();break;
   case 'own':if(mode==='online'&&d.o===1){const ox=puck.x,oy=puck.y;NET.ycd=hnow()+150;setPk(d.pk);NET.gg=d.g;NET.gseq=0;const sp0=SPD,st0=state;SPD=NET.hsp||SPD;state='play';NET.gsim=true;try{advancePk(clamp(Math.max(0,NET.rtt)/2,0,150)/1000*ts)}finally{NET.gsim=false;SPD=sp0;state=st0}NET.praw=null;pdJump(ox,oy)}break; // 表示中の状態（少し遅れている）に関係なく受け取る // ホスト→ゲスト：ここからゲストが計算
   case 'snap':{if(mode!=='online')return;
@@ -1142,12 +1148,12 @@ const DEV_SND=[['HIT 弱','hit',380],['HIT 強','hit',1300],['SMASH','smash',160
 const devSndCell=k=>({x:30+(k%4)*135+4,y:MID+62+Math.floor(k/4)*40,w:127,h:36});
 function devReset(){if((DEV.page|0)===1){Object.assign(PARC,PARC_DEF);saveParry();KEYS.forEach(k=>setIW(k,5))}else{TH.st=0;TH.fx=0;TH.lv=0;applyTheme()}} // 今のページの値を初期値に戻す // 開発者画面のページ：エフェクト／ゲーム設定
 const DEV_ROWS=[[['st','FX STYLE'],['fx','FX COLOR'],['lv','FX LEVEL']],
-  [['pw','PARRY WIN'],['pt','PARRY STOP'],['ps','PARRY SPD'],['i:jump','ITEM JUMP'],['i:boost','ITEM BOOST'],['i:bumper','ITEM BUMPER'],['i:mud','ITEM SLIME'],['i:super','ITEM SUPER']]],
+  [['pw','PARRY WIN'],['pt','PARRY STOP'],['ps','PARRY SPD'],['pst','PARRY STUN'],['sst','SUPER STUN'],['i:jump','ITEM JUMP'],['i:boost','ITEM BOOST'],['i:bumper','ITEM BUMPER'],['i:mud','ITEM SLIME'],['i:super','ITEM SUPER']]],
   devRowY=k=>MID+62+k*34,DEV_GY=MID+176,devCell=k=>({x:30+(k%4)*135+4,y:DEV_GY+Math.floor(k/4)*38+2,w:127,h:34});
-function devVal(key){if(key==='pw')return Math.round(PARC.w*1000)+'ms';if(key==='pt')return PARC.t.toFixed(2)+'s';if(key==='ps')return String(PARC.s);
+function devVal(key){if(key==='pw')return Math.round(PARC.w*1000)+'ms';if(key==='pt')return PARC.t.toFixed(2)+'s';if(key==='ps')return String(PARC.s);if(key==='pst')return PARC.st.toFixed(2)+'s';if(key==='sst')return PARC.sst.toFixed(2)+'s';
   if(key.startsWith('i:')){const k=key.slice(2),tot=KEYS.reduce((a,q)=>a+IW[q],0);return IW[k]+'   '+(tot?Math.round(IW[k]/tot*100):Math.round(100/KEYS.length))+'%'}
   return THEMES[key][TH[key]].n}
-function devStep(key,d){if(key==='pw')setParry('w',PARC.w+d*.005);else if(key==='pt')setParry('t',PARC.t+d*.05);else if(key==='ps')setParry('s',PARC.s+d*100);
+function devStep(key,d){if(key==='pw')setParry('w',PARC.w+d*.005);else if(key==='pt')setParry('t',PARC.t+d*.05);else if(key==='ps')setParry('s',PARC.s+d*100);else if(key==='pst')setParry('st',PARC.st+d*.05);else if(key==='sst')setParry('sst',PARC.sst+d*.05);
   else if(key.startsWith('i:'))setIW(key.slice(2),IW[key.slice(2)]+d);
   else{const n=THEMES[key].length;TH[key]=(TH[key]+n+d)%n;applyTheme()}}
 function enterDev(){DEV.saved=Object.assign({},TH);state='dev';fx.length=0;Object.assign(DEV,{loop:false,slow:false,aura:false,stun:false,goal:false,move:true,fast:false});P=[mk(0),mk(1)];beep(1320,.06);beep(1760,.06,'square',.06,.07)}
@@ -1282,6 +1288,16 @@ function pup(id,x,y,type){
   if(PAR.who>=0&&P[PAR.who].ptr===id&&type==='pointerup'){const a=superAimDir(PAR.who);parryFire(a?a.dx:PAR.dx,a?a.dy:PAR.dy)} // パリィも指を離したら発射
   for(const p of P)if(p.ptr===id){p.ptr=null;p.relT=hnow();p.relRemote=!!rctx} // 指を離した時刻（パリィ判定）
 }
+/* PC：E／R キーでアイテム欄の1つ目／2つ目を使う（ローグ版の3つ目は T）。置く物はマウスの位置（自陣に収める）に置く */
+const MOUSE={x:FW/2,y:FY1-200,on:false},KEY_SLOT={e:0,r:1,t:2};
+addEventListener('pointermove',e=>{if(e.pointerType==='mouse'){const q=toL(e.clientX,e.clientY);MOUSE.x=q.x;MOUSE.y=q.y;MOUSE.on=true}},{passive:true});
+addEventListener('keydown',e=>{const s=KEY_SLOT[(e.key||'').toLowerCase()];if(s==null||e.repeat||e.ctrlKey||e.metaKey||e.altKey||state!=='play'||s>=SLOTS)return;
+  const gst=guestOn(),i=gst?1:0;if(mode==='online'&&!gst&&NET.role==='guest')return;
+  const sl=local(i,slotX(s),SLOT_Y),sx=sl.u,sy=sl.v; // 欄の位置（論理座標）
+  const fy=i===0?clamp(MOUSE.y,MID+12,FY1-74):clamp(MOUSE.y,FY0+74,MID-12),gy=fy-fwd(i)*70; // ghost は指の 70 先に出るので、その分戻す
+  const id='key'+s;unlock();
+  if(gst){guestDown(id,sx,sy);guestUp(id,MOUSE.x,gy,'pointerup');return}
+  noFwd=true;try{pdown(id,sx,sy);pup(id,MOUSE.x,gy,'pointerup')}finally{noFwd=false}});
 // キャンバスの外（iOSで表示範囲が短く報告された帯など）に触れても受け付けるよう、画面全体で受ける
 addEventListener('pointerdown',down,{passive:false});addEventListener('pointermove',move,{passive:false});
 addEventListener('pointerup',up);addEventListener('pointercancel',up);
@@ -2126,7 +2142,7 @@ if(document.fonts&&document.fonts.load){document.fonts.load('20px "Press Start 2
 requestAnimationFrame(loop);
 // 開発・テスト用（?debug のときだけ）：状態の参照と論理座標→画面座標
 if(/[?&]debug/.test(location.search))window.__AH={PD,get SPD(){return SPD},get cpu(){return cpu},get TH(){return TH},POST,BOSS,WB,SUP,get PAR(){return PAR},get hitstop(){return hitstop},get shake(){return shake},hit:(...a)=>hit(...a),NET,LOB,get P(){return P},puck,get arm(){return arm},get drags(){return [...drags.values()]},get placed(){return placed},get state(){return state},get mode(){return mode},get live(){return live},get ts(){return ts},get fx(){return fx},get viewFlip(){return viewFlip},
-  scr(x,y){if(viewFlip){x=FW-x;y=TL-y}return rot?{x:VX+OX+y*S,y:VY+OY+(FW-x)*S}:{x:VX+OX+x*S,y:VY+OY+y*S}},give(i,k){P[i].items.push(k)},spawnFx(k,x,y,sc,col,ex){const f=addFx(k,x,y,sc,'',col);if(f&&ex)Object.assign(f,ex);return !!f},setTH(o){Object.assign(TH,o);applyTheme()},rx,pdown,ctl};
+  scr(x,y){if(viewFlip){x=FW-x;y=TL-y}return rot?{x:VX+OX+y*S,y:VY+OY+(FW-x)*S}:{x:VX+OX+x*S,y:VY+OY+y*S}},give(i,k){P[i].items.push(k)},spawnFx(k,x,y,sc,col,ex){const f=addFx(k,x,y,sc,'',col);if(f&&ex)Object.assign(f,ex);return !!f},setTH(o){Object.assign(TH,o);applyTheme()},rx,pdown,ctl,ev:src=>eval(src)};
 }
 </script>
 </body>
