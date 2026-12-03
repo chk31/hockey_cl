@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-title" content="AIR HOCKEY">
 <meta name="theme-color" content="#000000">
 <title>アイテムエアホッケー</title>
-<meta name="version" content="1.88">
+<meta name="version" content="1.89">
 <link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Press+Start+2P&display=swap" rel="stylesheet">
 <style>
 /* VOICE: 80年代ゲームセンターの筐体。ピコピコ、チカチカ
@@ -38,7 +38,7 @@ canvas{position:fixed;left:0;top:0;width:100%;height:100%;display:block} /* 実�
 <script>
 {
 const ui=document.getElementById('ui'),g=ui.getContext('2d'),glc=document.getElementById('gl');
-const VER='1.88'; // バージョン（更新のたびに上げる。タイトル画面の右下に表示）
+const VER='1.89'; // バージョン（更新のたびに上げる。タイトル画面の右下に表示）
 /* 新しい版の確認：起動時とアプリに戻ったときに、キャッシュを使わずに公開中のページの版を読み、新しければタイトル画面で読み込み直す（別のURLにして古いキャッシュを避ける） */
 function verCheck(){try{fetch(location.pathname+'?vc='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/<meta name="version" content="([0-9.]+)">/);
   if(!m||+m[1]<=+VER)return;const go=()=>{const q=new URLSearchParams(location.search);if(q.get('v')===m[1])return;q.set('v',m[1]);location.replace(location.pathname+'?'+q)};
@@ -781,7 +781,7 @@ const TURN_STATIC=[
 const PEER_CONFIG={debug:1,config:{iceServers:[{urls:'stun:stun.l.google.com:19302'}].concat(TURN_STATIC)}}; // TURN_CFG を設定した場合は、取得した分を後から足す
 if(RELAY_ONLY)PEER_CONFIG.config.iceTransportPolicy='relay';
 try{const q=new URLSearchParams(location.search).get('ps');if(q){const [h,pt]=q.split(':');Object.assign(PEER_CONFIG,{host:h,port:+pt||9000,path:'/',secure:false})}}catch(e){} // 開発用：?ps=localhost:9000 で自前のPeerServer
-const PV=10,PREFIX='aihockey-',DMIN=25,DMAX=120,SNAP_MS=15,TIMEOUT=3000;
+const PV=11,PREFIX='aihockey-',DMIN=25,DMAX=120,SNAP_MS=15,TIMEOUT=3000;
 let viewFlip=false,noFwd=false,rctx=false;
 const NET={ycd:0,adv:false,gjump:null,pown:0,pg:0,gg:0,gpk:null,gseq:0,gq:0,turn:0,path:'',role:null,peer:null,ev:null,st:null,gp:null,open:false,code:'',fxq:[],evq:[],snaps:[],applied:null,off:null,lastRx:0,lastSnap:0,lastPing:0,rtt:-1,ptrs:new Map(),myPtr:null,dly:60,jit:10,gap:17,lastHt:0,seq:0,rseq:new Map(),disc:0,cto:0};
 const LOB={sub:'menu',input:'',err:0,busy:false};
@@ -922,6 +922,7 @@ function rx(d){
   case 'ping':send({t:'pong',ts:d.ts});return;
   case 'pong':{const r=hnow()-d.ts;NET.rtt=NET.rtt<0?r:NET.rtt*.7+r*.3;return}
   case 'bye':netLost();return;
+  case 'emo':emoRx(d.k);return; // 相手が送った絵文字
   case 'th':if(THEMES.st[d.st]&&THEMES.fx[d.fx])NET.oth={st:d.st,fx:d.fx};return; // 相手のエフェクトの設定
   }
   if(NET.role==='host'){
@@ -1203,6 +1204,58 @@ function drawPauseBtn(p){ // ‖ アイコン（文字なし）
   uprAt(x+w/2,y+h/2,()=>{for(const bx of [x+13,x+25]){g.fillStyle='#000';g.fillRect(bx-2,y+10,10,h-20);g.fillStyle=on?YEL:'#fff';g.fillRect(bx,y+12,6,h-24)}})
 }
 
+/* ================= オンライン：絵文字（ドット絵）を送る =================
+   自分のトレイの右端のタブを押すとロータリーメニューが開く。指をずらして（または開いてからタップして）選ぶと、
+   送った人の右端からポンと出て、浮かび上がり、ふらふら揺れながら消える。相手の画面にも出る（通信 'emo'） */
+const EMO_PAL={k:'#3a1e08',y:'#ffd23a',o:'#f0a018',w:'#ffffff',b:'#2a1408',m:'#7a1a14',r:'#ff4a4a',R:'#b8202a',l:'#3aa8ff',L:'#bfe8ff',e:'#6a3a10',h:'#ffbe3a',H:'#b86a10',p:'#9a6ad8',P:'#6a3aa8',x:'#e8323c',X:'#a0101c'};
+const EMO_ART=[
+ ['','','','','....bb....bb....','....bb....bb....','....bb....bb....','','..kkkkkkkkkkkk..','..kwwwwwwwwwwk..','..kmmmmmmmmmmk..','...kmmmmmmmmk...','....kmrrrrmk....','.....kkkkkk.....'], // 😀
+ ['','','','...bb......bb...','..b..b....b..b..','..lLl......lLl..','..lLl......lLl..','..lLl.kkkk.lLl..','..lLlkmmmmklLl..','..lLlkmmmmklLl..','..lLlkmrrmklLl..','..lLl.kkkk.lLl..','..lLl......lLl..','..lLl......lLl..','...Ll......lL...'], // 😭
+ ['','','.........eee....','...eee..e.......','....bb....bb....','....bb....bb....','','','','.......kkkk.....','.....kk.........','..HHH...........','.HhhhHHHHH......','HhhhhhhhhhH.....','HhhhhhHHHH......','.HhhhH..........'], // 🤔
+ ['','','','','...kkkk..kkkk...','....bb....bb....','...pppp..pppp...','....PP....PP....','','','......kkkk......'], // 🫩
+ ['','','','..kk........kk..','....kk....kk....','....bb....bb....','....bb....bb....','','','','......kkkk......','.....k....k.....'], // 😡
+ ['..kkkkk..kkkkk..','..kwxxk..kwxxk..','..kwxxk..kwxxk..','..kwxXk..kwxXk..','..kxxXk..kxxXk..','..kxxXk..kxxXk..','..kxxXk..kxxXk..','...kxk....kxk...','...kxk....kxk...','...kxk....kxk...','....k......k....','','..kkkkk..kkkkk..','..kxxXk..kxxXk..','..kxXXk..kxXXk..','..kkkkk..kkkkk..'] // ‼️
+];
+const EMO_IMG=EMO_ART.map((art,n)=>{const c=document.createElement('canvas');c.width=c.height=16;const q=c.getContext('2d'),face=n<5,red=n===4;
+  for(let y=0;y<16;y++)for(let x=0;x<16;x++){let ch='.';
+    if(face){const ins=(a,b)=>Math.hypot(a-7.5,b-7.5)<=7.9;if(ins(x,y)){ch=(!ins(x-1,y)||!ins(x+1,y)||!ins(x,y-1)||!ins(x,y+1))?'k':(x-7.5)+(y-7.5)>5.5?'o':'y';if(ch!=='k'&&x>=3&&x<=4&&y>=2&&y<=3)ch='w';if(red)ch=ch==='y'?'r':ch==='o'?'R':ch}}
+    const ov=(art[y]||'')[x];if(ov&&ov!=='.')ch=ov;if(ch!=='.'){q.fillStyle=EMO_PAL[ch];q.fillRect(x,y,1,1)}}
+  return c});
+const EMO={open:false,t0:0,ptr:null,hi:-1,moved:false,cd:0,list:[]},EMO_TAB={x:562,y:FY1+30,w:38,h:64},EMO_C={x:FW,y:FY1+62},EMO_R=300;
+const emoMe=()=>NET.role==='guest'?1:0,emoOn=()=>mode==='online'&&NET.open&&(state==='play'||state==='goal'||state==='pause'||state==='over');
+const emoAng=k=>(182+k*17)*Math.PI/180,emoNow=()=>performance.now()/1000;
+function emoPos(k,e){const a=emoAng(k)-(1-e)*1.1,R=EMO_R*e;return {x:EMO_C.x+Math.cos(a)*R,y:EMO_C.y+Math.sin(a)*R}}
+function emoPick(l){const dx=l.u-EMO_C.x,dy=l.v-EMO_C.y,d=Math.hypot(dx,dy);if(d<110||d>EMO_R+100)return -1; // 中心からの角度で選ぶ（ロータリー）
+  let a=Math.atan2(dy,dx);if(a<0)a+=Math.PI*2;let best=-1,bd=.27;for(let k=0;k<EMO_IMG.length;k++){const q=Math.abs(a-emoAng(k));if(q<bd){bd=q;best=k}}return best}
+function emoSpawn(i,k){const mine=EMO.list.filter(q=>q.i===i);if(mine.length>=4)EMO.list.splice(EMO.list.indexOf(mine[0]),1);
+  EMO.list.push({i,k,t0:emoNow(),ph:Math.random()*6.28,dx:-40-Math.random()*50})}
+function emoSend(k){if(EMO.cd>emoNow()||k<0)return;EMO.cd=emoNow()+.8;emoSpawn(emoMe(),k);send({t:'emo',k});_beep(880,.04,'square',.05);_beep(1320,.05,'square',.04,.05)}
+function emoRx(k){if(mode!=='online'||!(k>=0&&k<EMO_IMG.length&&k===(k|0)))return;emoSpawn(1-emoMe(),k);_beep(660,.04,'square',.04);_beep(990,.05,'square',.035,.05)}
+function emoClose(){EMO.open=false;EMO.ptr=null;EMO.hi=-1}
+// 入力（ゲーム側より先に見る）：true を返したらゲーム側へ渡さない
+function emoDown(id,x,y){if(!emoOn()){if(EMO.open)emoClose();return false}const l=local(emoMe(),x,y);
+  if(inR(l,{x:EMO_TAB.x-6,y:EMO_TAB.y-6,w:EMO_TAB.w+12,h:EMO_TAB.h+12})){if(EMO.open&&EMO.ptr==null){emoClose();return true}EMO.open=true;EMO.t0=emoNow();EMO.ptr=id;EMO.hi=-1;EMO.moved=false;_beep(520,.03,'square',.04);return true}
+  if(!EMO.open)return false;const k=emoPick(l);if(k>=0){EMO.ptr=id;EMO.hi=k;EMO.moved=true;return true}emoClose();return true}
+function emoMove(id,x,y){if(!EMO.open||EMO.ptr!==id)return false;const k=emoPick(local(emoMe(),x,y));if(k>=0)EMO.moved=true;if(k!==EMO.hi&&k>=0)_beep(700+k*60,.02,'square',.03);EMO.hi=k;return true}
+function emoUp(id,x,y){if(!EMO.open||EMO.ptr!==id)return false;EMO.ptr=null;if(EMO.hi>=0){emoSend(EMO.hi);emoClose()}else if(EMO.moved)emoClose();return true} // タブを押して離しただけなら開いたまま（次のタップで選ぶ）
+function emoDraw(px,py,size){g.drawImage(EMO_IMG[px.k!=null?px.k:px],0,0,16,16,py.x-size/2,py.y-size/2,size,size)}
+function drawEmo(){
+  if(mode!=='online')return;const me=emoMe(),now=emoNow();
+  EMO.list=EMO.list.filter(q=>now-q.t0<2.8);
+  g.save();g.imageSmoothingEnabled=false;
+  for(const q of EMO.list)frame(q.i,()=>{const t=now-q.t0,p=t/2.8,e=eOut(p);
+    const x=EMO_TAB.x+q.dx*e+Math.sin(t*3.2+q.ph)*22*Math.min(1,t*1.5),y=EMO_TAB.y-10-300*e,s=snap((t<.3?eBack(t/.3):1)*72,4);
+    g.save();g.translate(x,y);if(q.i!==me)g.rotate(Math.PI);const th=uprTh();if(th)g.rotate(th);g.rotate(Math.sin(t*4.5+q.ph)*.28*Math.min(1,t*2));
+    g.globalAlpha=p<.62?1:Math.max(0,1-(p-.62)/.38)*(p>.85&&blink(14)?.4:1);emoDraw(q.k,{x:0,y:0},s);g.restore()});
+  if(emoOn())frame(me,()=>{const {x,y,w,h}=EMO_TAB,cd=EMO.cd>now;
+    pbox(x,y,w,h,EMO.open?YEL:cd?'#444':'#888','#000');uprAt(x+w/2,y+h/2,()=>{g.globalAlpha=cd?.35:1;emoDraw(0,{x:x+w/2,y:y+h/2},28)});g.globalAlpha=1;
+    if(EMO.open){const e=eBack(Math.min(1,(now-EMO.t0)/.22));
+      for(let j=0;j<32;j++){const a=Math.PI+j/31*Math.PI/2-(1-e)*1.1;if(j%2)sq(EMO_C.x+Math.cos(a)*EMO_R*e,EMO_C.y+Math.sin(a)*EMO_R*e,4,'#666')}
+      for(let k=0;k<EMO_IMG.length;k++){const q=emoPos(k,e),hi=EMO.hi===k,s=hi?76:60;
+        pbox(q.x-s/2-6,q.y-s/2-6,s+12,s+12,hi?YEL:'#fff','#000');uprAt(q.x,q.y,()=>emoDraw(k,q,s))}}});
+  g.restore();
+}
+
 /* ================= 開発者画面（DEV）：FX STYLE × FX COLOR × FX LEVEL ごとのエフェクトの見え方を確認 =================
    OPTION の文字を2回連続タップで入る。上半分の盤面にエフェクトを出し、下半分のパネルで切り替える。抜けると元の設定に戻す */
 const DEV={saved:null,last:'burst',loop:false,loopT:0,move:true,fast:false,slow:false,aura:false,stun:false,goal:false,a:0};
@@ -1291,6 +1344,7 @@ function down(e){
   e.preventDefault();unlock();diagP={cx:e.clientX,cy:e.clientY};
   const {x,y}=toL(e.clientX,e.clientY);
   if(e.pointerType==='mouse'&&fsHit(x,y)){goFS();return}
+  if(emoDown(e.pointerId,x,y))return;
   if(guestOn()){guestDown(e.pointerId,x,y);return}
   if(state==='lobby'){lobbyTap(local(0,x,y));return}
   noFwd=true;try{pdown(e.pointerId,x,y)}finally{noFwd=false}
@@ -1326,6 +1380,7 @@ function pdown(id,x,y){
 function aim(p,x,y){const MR=mrOf(p.i);p.fx=x;p.fy=y;p.tx=clamp(x,MR,FW-MR);p.ty=p.i===0?clamp(y,MID+MR,FY1-MR):clamp(y,FY0+MR,MID-MR+Math.max(BOSS.on&&BOSS.rush>0?260:0,p.i===1?RULE.reach:0))}
 function move(e){
   e.preventDefault();const {x,y}=toL(e.clientX,e.clientY);
+  if(emoMove(e.pointerId,x,y))return;
   if(guestOn()){guestMove(e.pointerId,x,y);return}
   pmove(e.pointerId,x,y);
 }
@@ -1337,6 +1392,7 @@ function pmove(id,x,y){
 function up(e){
   const {x,y}=toL(e.clientX,e.clientY);
   if(e.pointerType!=='mouse'&&e.type==='pointerup'&&fsHit(x,y)){goFS();return}
+  if(emoUp(e.pointerId,x,y))return;
   if(guestOn()||NET.ptrs.has(e.pointerId)){guestUp(e.pointerId,x,y,e.type);return}
   noFwd=true;try{pup(e.pointerId,x,y,e.type)}finally{noFwd=false}
 }
@@ -2133,6 +2189,7 @@ function drawUI(){
     for(const i of [0,1])panel(i,[{t:i===win?(mode==='cpu'&&i===1?'CPU WIN!':'YOU WIN!'):'GAME OVER',y:56,s:i===win?36:32,c:i===win?YEL:'#888'},
       {t:`${P[i].score} - ${P[1-i].score}`,y:120,s:30,c:COL[i]},{t:overT>1.5?'▶':'',y:186,s:22,f:DOT,blink:true}],i===win?COL[i]:'#555');
   }
+  drawEmo();
   if(mode==='online'&&NET.open&&NET.rtt>=0&&state!=='lobby'){const me=NET.role==='guest'?1:0,r=Math.round(NET.rtt); // RTT(ms)
     frame(me,()=>ptext(String(r)+(NET.path==='relay'?' R':''),FW-20,FY1+TRAY+18,8,r<60?'#55ff55':r<120?YEL:'#ff0055',PIX,'right'))}
 }
